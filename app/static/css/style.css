@@ -1,0 +1,131 @@
+/* Calculator — base layout. Feature-specific control styles arrive with later tickets. */
+
+/* ---------- Design tokens ---------- */
+:root {
+  --color-background: #eef1f6;
+  --color-window: #ffffff;
+  --color-titlebar: #2f3a4a;
+  --color-titlebar-text: #f7f9fc;
+  --color-text: #1c2430;
+  --color-muted: #6b7688;
+  --color-display-background: #f4f6fa;
+  --color-border: #d5dbe6;
+  --radius-window: 14px;
+  --radius-control: 10px;
+  --shadow-window: 0 18px 40px rgba(20, 30, 48, 0.18);
+  --font-ui: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Consolas", "SFMono-Regular", "Menlo", monospace;
+  --space-unit: 0.75rem;
+}
+
+/* ---------- Page ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+}
+
+body.app-body {
+  margin: 0;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--space-unit) * 2);
+  background: radial-gradient(circle at 50% 0%, #f8fafc 0%, var(--color-background) 60%);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  line-height: 1.5;
+}
+
+/* ---------- Window shell ---------- */
+.calculator-window {
+  width: min(100%, 22rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--color-window);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-window);
+  box-shadow: var(--shadow-window);
+}
+
+.calculator-titlebar {
+  padding: calc(var(--space-unit) * 0.75) var(--space-unit);
+  background-color: var(--color-titlebar);
+  color: var(--color-titlebar-text);
+}
+
+.calculator-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* ---------- Body: display + reserved control area ---------- */
+.calculator-body {
+  display: grid;
+  gap: var(--space-unit);
+  padding: var(--space-unit);
+  grid-template-rows: auto 1fr auto;
+}
+
+.calculator-display {
+  display: block;
+  min-height: 3.25rem;
+  padding: calc(var(--space-unit) * 0.75);
+  overflow-wrap: anywhere;
+  background-color: var(--color-display-background);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.calculator-controls {
+  min-height: 11rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.calculator-controls:empty::after {
+  content: "Controls coming soon";
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: inherit;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.calculator-status {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+/* ---------- Responsive / motion preferences ---------- */
+@media (max-width: 22rem) {
+  .calculator-window {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
