@@ -121,13 +121,16 @@ def test_ac4_asset_content_types(client: TestClient) -> None:
 
 
 # --------------------------------------------------------------------------
-# AC5 — window container with display + controls regions, no calculator logic
+# AC5 — window container with display + controls regions; CALC-5 adds the
+# ten digit keys and keeps every behaviour out of the markup.
 # --------------------------------------------------------------------------
 WINDOW_MARKUP_PATTERNS = [
     r'id="calculator"',
     r'id="calculator-display"',
     r'id="calculator-controls"',
 ]
+
+DIGIT_BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE)
 
 
 @pytest.mark.parametrize("pattern", WINDOW_MARKUP_PATTERNS)
@@ -137,7 +140,10 @@ def test_ac5_layout_regions_present(client: TestClient, pattern: str) -> None:
     assert re.search(pattern, html), f"missing layout region: {pattern}"
 
 
-def test_ac5_controls_region_contains_no_buttons(client: TestClient) -> None:
+def test_ac5_controls_region_contains_exactly_ten_digit_buttons(
+    client: TestClient,
+) -> None:
+    """CALC-5: the controls region holds exactly the digits 0-9 and nothing else."""
     html = client.get("/").text
     controls = re.search(
         r'<div[^>]*id="calculator-controls"[^>]*>(.*?)</div>',
@@ -146,26 +152,41 @@ def test_ac5_controls_region_contains_no_buttons(client: TestClient) -> None:
     )
 
     assert controls is not None, "controls region not found"
-    inner = controls.group(1).lower()
-    assert "<button" not in inner
-    assert "<input" not in inner
-    assert "onclick" not in inner
-    assert "addEventListener" not in controls.group(1)
+    inner = controls.group(1)
+    labels = [match.group(1).strip() for match in DIGIT_BUTTON_PATTERN.finditer(inner)]
+
+    assert labels == ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"], (
+        f"unexpected keypad button order/labels: {labels}"
+    )
+    assert "<input" not in inner.lower()
+    assert "onclick" not in inner.lower()
+    assert "addEventListener" not in inner
 
 
-def test_ac5_page_has_no_button_or_inline_handlers(client: TestClient) -> None:
-    """No calculator controls ship in this ticket."""
+def test_ac5_page_has_no_inline_handlers(client: TestClient) -> None:
+    """Buttons are allowed inside the keypad; inline handler attributes are not."""
     html = client.get("/").text.lower()
 
-    assert "<button" not in html
     assert "onclick" not in html
+    assert "onchange" not in html
+    for inline_handler in re.findall(r"<[^>]*?\son[a-z]+\s*=", html):
+        pytest.fail(f"inline event handler attribute found: {inline_handler.strip()}")
+
+    # No inline <script> blocks: the single script tag is the external asset.
+    assert len(re.findall(r"<script\b", html)) == 1
+    assert "<script>" not in html.replace(' type="text/javascript">', "")
 
 
-def test_ac5_script_is_bootstrap_only(client: TestClient) -> None:
+def test_ac5_script_contains_digit_logic_only(client: TestClient) -> None:
+    """app.js may implement digit entry but must not build markup or use handlers."""
     js = client.get("/static/js/app.js").text
 
     assert "<button" not in js.lower()
     assert "onclick" not in js.lower()
+    assert "innerHTML" not in js, "behaviour must not generate HTML"
+    # Vanilla constraints still hold.
+    assert not re.search(r"^\s*import\s", js, re.MULTILINE)
+    assert "require(" not in js
 
 
 def test_ac5_controls_region_uses_grid_or_flex_layout(client: TestClient) -> None:
