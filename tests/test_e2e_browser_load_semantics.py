@@ -5,8 +5,9 @@ Scenario focus (complements ``tests/test_live_server.py``, which covers
 
 * every URL a browser fetches during a cold load must be served (no 404s), and
   the assets must support conditional revalidation with validators;
-* the window titled "Calculator" must be visible in the served markup with an
-  empty, logic-free control region (this ticket is layout-only);
+* the window titled "Calculator" must be visible in the served markup with the
+  display above a ten-key numeric keypad and no inline behaviour in the markup
+  (CALC-5);
 * serving must survive repeated/interleaved requests (no state bleed).
 
 Every check goes through real HTTP against ``uvicorn app.main:app``. If the
@@ -30,6 +31,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STARTUP_TIMEOUT_SECONDS = 60.0
+EXPECTED_DIGIT_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
 
 
 def _free_port() -> int:
@@ -172,8 +174,8 @@ def test_assets_support_conditional_revalidation(server: str) -> None:
             assert conditional_body, f"{url} revalidated with 200 but empty body"
 
 
-def test_calculator_window_is_visible_and_controls_are_empty(server: str) -> None:
-    """The served page shows a 'Calculator' window with an empty controls region."""
+def test_calculator_window_is_visible_with_display_and_keypad(server: str) -> None:
+    """The served page shows a 'Calculator' window, a ``0`` display and 0-9 keys."""
     _, headers, body = _request(f"{server}/")
     assert headers["content-type"].startswith("text/html")
     html = body.decode("utf-8")
@@ -187,42 +189,55 @@ def test_calculator_window_is_visible_and_controls_are_empty(server: str) -> Non
     assert titlebar is not None, "no visible <h1 id='calculator-title'> in served markup"
     assert titlebar.group(1).strip().lower() == "calculator"
 
-    # Layout-only ticket: the controls region is present but holds nothing yet.
+    # The controls region now holds the numeric keypad.
     controls = re.search(
         r'<div[^>]*id="calculator-controls"[^>]*>(.*?)</div>',
         html,
         re.IGNORECASE | re.DOTALL,
     )
     assert controls is not None, "no #calculator-controls region in served markup"
-    assert controls.group(1).strip() == "", "controls region must be empty in this ticket"
+    inner = controls.group(1)
+    assert inner.strip(), "controls region must contain the numeric keypad"
 
-    # No interactive calculator logic leaked into the shell.
+    labels = [
+        match.group(1).strip()
+        for match in re.finditer(r"<button\b[^>]*>(.*?)</button>", inner, re.IGNORECASE)
+    ]
+    assert labels == EXPECTED_DIGIT_ORDER, f"unexpected keypad: {labels}"
+
+    # Behaviour stays out of the markup.
     lowered = html.lower()
-    assert "<button" not in lowered
-    assert "<input" not in lowered
     assert "onclick" not in lowered
+    assert "<input" not in lowered
 
-    # Display region exists and shows a neutral initial value (no computation).
+    # Display region precedes the keypad and shows the neutral initial value.
     display = re.search(
         r'<output[^>]*id="calculator-display"[^>]*>(.*?)</output>',
         html,
         re.IGNORECASE | re.DOTALL,
     )
     assert display is not None, "no <output id='calculator-display'> in served markup"
-    assert display.group(1).strip() in ("", "0")
+    assert display.group(1).strip() == "0"
+    assert html.index('id="calculator-display"') < html.index('id="calculator-controls"')
 
 
 def test_stylesheet_is_parsable_and_defines_layout(server: str) -> None:
-    """The served CSS is non-trivial, styles the shell, and needs no network."""
+    """The served CSS is non-trivial, styles the shell and keypad, needs no network."""
     status, headers, body = _request(f"{server}/static/css/style.css")
     assert status == 200
     assert headers["content-type"].split(";")[0].strip() == "text/css"
 
     css = body.decode("utf-8")
     assert css.strip(), "stylesheet is empty"
-    for selector in (".calculator-window", ".calculator-display", ".calculator-controls"):
+    for selector in (
+        ".calculator-window",
+        ".calculator-display",
+        ".calculator-controls",
+        ".calculator-key",
+    ):
         assert selector in css, f"stylesheet does not style {selector}"
     assert ("grid" in css.lower()) or ("flex" in css.lower()), "no Grid/Flex layout"
+    assert re.search(r"repeat\(\s*4\s*,", css), "keypad is not a four-column grid"
 
     # Offline-safe: no remote resources in the stylesheet.
     assert not re.search(
@@ -249,6 +264,10 @@ def test_javascript_is_valid_vanilla_and_deferred(server: str) -> None:
     assert "import(" not in script
     for global_name in ("React", "Vue", "angular", "jQuery", "$("):
         assert global_name not in script, f"framework reference in app.js: {global_name}"
+
+    # Digit entry is implemented and wired to the keypad.
+    assert "appendDigit" in script, "app.js does not implement digit entry"
+    assert 'addEventListener("click"' in script, "app.js does not handle keypad clicks"
 
     # Syntax smoke check available offline: balanced delimiters.
     for opener, closer in (("{", "}"), ("(", ")"), ("[", "]")):

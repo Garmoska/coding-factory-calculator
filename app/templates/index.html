@@ -36,6 +36,9 @@
             aria-label="Calculator display"
           >0</output>
 
+          {#- Numeric keypad. Document order is 7 8 9 / 4 5 6 / 1 2 3 / 0; the
+              four-column grid placement lives in static/css/style.css and the
+              digit-entry behaviour lives in static/js/app.js. -#}
           <div
             class="calculator-controls"
             id="calculator-controls"
@@ -43,10 +46,71 @@
             role="group"
             aria-label="Calculator controls"
             aria-describedby="calculator-status"
-          ></div>
+          >
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="7"
+              aria-label="Digit 7"
+            >7</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="8"
+              aria-label="Digit 8"
+            >8</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="9"
+              aria-label="Digit 9"
+            >9</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="4"
+              aria-label="Digit 4"
+            >4</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="5"
+              aria-label="Digit 5"
+            >5</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="6"
+              aria-label="Digit 6"
+            >6</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="1"
+              aria-label="Digit 1"
+            >1</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="2"
+              aria-label="Digit 2"
+            >2</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="3"
+              aria-label="Digit 3"
+            >3</button>
+            <button
+              class="calculator-key"
+              type="button"
+              data-digit="0"
+              aria-label="Digit 0"
+            >0</button>
+          </div>
 
           <p class="calculator-status" id="calculator-status" role="status">
-            Ready. Calculator features will be added in upcoming tickets.
+            Enter digits using the keypad.
           </p>
         </div>
       </section>

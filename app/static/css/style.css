@@ -1,4 +1,4 @@
-/* Calculator — base layout. Feature-specific control styles arrive with later tickets. */
+/* Calculator — layout and numeric keypad styling. */
 
 /* ---------- Design tokens ---------- */
 :root {
@@ -10,12 +10,18 @@
   --color-muted: #6b7688;
   --color-display-background: #f4f6fa;
   --color-border: #d5dbe6;
+  --color-key-background: #f7f9fc;
+  --color-key-background-active: #e4e9f2;
+  --color-key-border: #cdd5e2;
+  --color-focus-ring: #2f6fdb;
   --radius-window: 14px;
   --radius-control: 10px;
   --shadow-window: 0 18px 40px rgba(20, 30, 48, 0.18);
   --font-ui: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-display: "Consolas", "SFMono-Regular", "Menlo", monospace;
   --space-unit: 0.75rem;
+  /* Minimum touch target size (WCAG 2.x / platform guidance). */
+  --key-min-size: 2.75rem;
 }
 
 /* ---------- Page ---------- */
@@ -69,12 +75,12 @@ body.app-body {
   text-transform: uppercase;
 }
 
-/* ---------- Body: display + reserved control area ---------- */
+/* ---------- Body: display above the keypad ---------- */
 .calculator-body {
   display: grid;
   gap: var(--space-unit);
   padding: var(--space-unit);
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto auto auto;
 }
 
 .calculator-display {
@@ -91,20 +97,51 @@ body.app-body {
   text-align: right;
 }
 
+/* ---------- Numeric keypad ---------- */
+
+/* Four equal columns. Buttons are laid out in document order
+   (7 8 9 / 4 5 6 / 1 2 3 / 0), so the lone "0" starts the last row and spans
+   a single column (spec open question 1, default). */
 .calculator-controls {
-  min-height: 11rem;
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-control);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 1fr;
+  gap: var(--space-unit);
 }
 
-.calculator-controls:empty::after {
-  content: "Controls coming soon";
+/* One shared class for all ten digit keys keeps sizing identical. */
+.calculator-key {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: inherit;
-  color: var(--color-muted);
-  font-size: 0.875rem;
+  min-width: var(--key-min-size);
+  min-height: var(--key-min-size);
+  padding: calc(var(--space-unit) * 0.5);
+  background-color: var(--color-key-background);
+  color: inherit;
+  border: 1px solid var(--color-key-border);
+  border-radius: var(--radius-control);
+  font-family: inherit;
+  font-size: clamp(1rem, 4.5vw, 1.25rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms ease-in-out, transform 60ms ease-in-out;
+}
+
+.calculator-key:hover {
+  background-color: var(--color-key-background-active);
+}
+
+.calculator-key:active {
+  background-color: var(--color-key-background-active);
+  transform: translateY(1px);
+}
+
+.calculator-key:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .calculator-status {
@@ -118,6 +155,15 @@ body.app-body {
 @media (max-width: 22rem) {
   .calculator-window {
     width: 100%;
+  }
+
+  .calculator-body {
+    gap: calc(var(--space-unit) * 0.75);
+    padding: calc(var(--space-unit) * 0.75);
+  }
+
+  .calculator-controls {
+    gap: calc(var(--space-unit) * 0.5);
   }
 }
 
