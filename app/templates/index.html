@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="{{ app_title }} — a single-page web calculator." />
+    <title>{{ app_title }}</title>
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', path='css/style.css') }}"
+    />
+    <script
+      src="{{ url_for('static', path='js/app.js') }}"
+      defer
+    ></script>
+  </head>
+  <body class="app-body">
+    <main class="app-main" aria-labelledby="calculator-title">
+      <section
+        class="calculator-window"
+        id="calculator"
+        data-testid="calculator-window"
+        role="region"
+        aria-labelledby="calculator-title"
+      >
+        <header class="calculator-titlebar">
+          <h1 class="calculator-title" id="calculator-title">{{ app_title }}</h1>
+        </header>
+
+        <div class="calculator-body">
+          <output
+            class="calculator-display"
+            id="calculator-display"
+            data-testid="calculator-display"
+            aria-live="polite"
+            aria-label="Calculator display"
+          >0</output>
+
+          <div
+            class="calculator-controls"
+            id="calculator-controls"
+            data-testid="calculator-controls"
+            role="group"
+            aria-label="Calculator controls"
+            aria-describedby="calculator-status"
+          ></div>
+
+          <p class="calculator-status" id="calculator-status" role="status">
+            Ready. Calculator features will be added in upcoming tickets.
+          </p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
