@@ -17,17 +17,20 @@ app/
     index.html         # Jinja2 template for the main Calculator page
   static/
     css/style.css      # HTML5/CSS3 layout for the Calculator window
-    js/app.js          # Vanilla JS bootstrap (features arrive in later tickets)
+    js/calculator-engine.js # Pure calculation state + arithmetic (no DOM)
+    js/app.js          # Window wiring: keys -> engine state -> display
 tests/
   conftest.py          # TestClient fixture exercising real startup/shutdown
   test_app.py          # App startup + main page tests
   test_static_assets.py# Static CSS/JS serving tests
+  test_addition_operation.py # Addition workflow, operations panel and `=` key
 pytest.ini             # pytest configuration
 requirements.txt       # Pinned runtime and test dependencies
 ```
 
 Backend modules live under `app/`; frontend templates under `app/templates/`; static
-assets under `app/static/`. The route layer contains no inline HTML.
+assets under `app/static/`. The route layer contains no inline HTML, and arithmetic
+logic is kept separate from UI rendering (`calculator-engine.js` vs `app.js`).
 
 ## Prerequisites
 
@@ -68,7 +71,20 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Then open <http://127.0.0.1:8000/> in a browser. The page shows a window titled
-**Calculator** with an empty display area and a region reserved for future controls.
+**Calculator** with a display, a ten-key numeric keypad and an operations panel.
+
+## Using the calculator
+
+- Enter the first number with the numeric keypad.
+- Press `+` to select the addition operation.
+- Enter the second number — the first digit replaces the previous display value.
+- Press `=` to calculate; the sum replaces the display value.
+- Pressing a numeric key after a result starts a new number.
+- `=` with no pending operation leaves the display unchanged; `+` immediately
+  followed by `=` keeps the entered operand as the result.
+
+Only integer addition is implemented so far. Results are exact for arbitrarily
+large integers (BigInt-backed arithmetic, no floating-point rounding).
 
 ## Run the tests
 
@@ -77,12 +93,16 @@ pytest
 ```
 
 The suite verifies that the app is constructible and starts, that `GET /` returns
-`200` with `text/html` containing the `Calculator` title, and that the referenced
-CSS and JavaScript assets are served by the app.
+`200` with `text/html` containing the `Calculator` title, that the referenced CSS
+and JavaScript assets are served, and that the addition workflow, its edge cases
+and the calculator's interaction sequences behave as specified.
 
 ## Current scope
 
-This ticket delivers the runnable skeleton only. Calculator arithmetic, buttons, and
-API endpoints are intentionally not implemented yet; the HTML exposes stable ids
-(`#calculator`, `#calculator-display`, `#calculator-controls`) so later tickets can
-attach behavior without restructuring the project.
+Implemented: the runnable skeleton, the numeric keypad and the addition operation
+with an operations panel (`+`) and an `=` key. Subtraction, multiplication,
+division, a decimal point, sign toggle, clear/backspace and physical-keyboard input
+are not implemented yet; the operations panel is reserved for those future
+operators, and the HTML exposes stable ids (`#calculator`, `#calculator-display`,
+`#calculator-controls`, `#calculator-operations`) so later tickets can attach
+behavior without restructuring the project.

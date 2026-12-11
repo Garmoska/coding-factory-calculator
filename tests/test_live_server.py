@@ -127,7 +127,12 @@ def test_live_server_page_has_calculator_title(live_server: str) -> None:
     assert re.search(r'id="calculator-title"[^>]*>\s*Calculator\s*<', body, re.IGNORECASE)
 
     # Layout regions are present in the DOM served over the wire.
-    for element_id in ("calculator", "calculator-display", "calculator-controls"):
+    for element_id in (
+        "calculator",
+        "calculator-display",
+        "calculator-controls",
+        "calculator-operations",
+    ):
         assert re.search(rf'id="{element_id}"', body), f"missing #{element_id}"
 
 

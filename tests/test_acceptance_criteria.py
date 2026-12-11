@@ -122,12 +122,14 @@ def test_ac4_asset_content_types(client: TestClient) -> None:
 
 # --------------------------------------------------------------------------
 # AC5 — window container with display + controls regions; CALC-5 adds the
-# ten digit keys and keeps every behaviour out of the markup.
+# ten digit keys, CALC-6 the operations panel. Every behaviour stays out of
+# the markup.
 # --------------------------------------------------------------------------
 WINDOW_MARKUP_PATTERNS = [
     r'id="calculator"',
     r'id="calculator-display"',
     r'id="calculator-controls"',
+    r'id="calculator-operations"',
 ]
 
 DIGIT_BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE)
@@ -143,7 +145,7 @@ def test_ac5_layout_regions_present(client: TestClient, pattern: str) -> None:
 def test_ac5_controls_region_contains_exactly_ten_digit_buttons(
     client: TestClient,
 ) -> None:
-    """CALC-5: the controls region holds exactly the digits 0-9 and nothing else."""
+    """CALC-5/CALC-6: the controls region holds exactly the digits 0-9 and nothing else."""
     html = client.get("/").text
     controls = re.search(
         r'<div[^>]*id="calculator-controls"[^>]*>(.*?)</div>',
@@ -172,9 +174,14 @@ def test_ac5_page_has_no_inline_handlers(client: TestClient) -> None:
     for inline_handler in re.findall(r"<[^>]*?\son[a-z]+\s*=", html):
         pytest.fail(f"inline event handler attribute found: {inline_handler.strip()}")
 
-    # No inline <script> blocks: the single script tag is the external asset.
-    assert len(re.findall(r"<script\b", html)) == 1
-    assert "<script>" not in html.replace(' type="text/javascript">', "")
+    # No inline <script> blocks: every script tag is an external, deferred asset
+    # (CALC-5 app.js, CALC-6 calculator-engine.js).
+    script_tags = re.findall(r"<script\b[^>]*>", html)
+    assert len(script_tags) >= 1, "no script tag in the page"
+    for tag in script_tags:
+        assert re.search(r'src="[^"]+\.js"', tag), f"inline script block: {tag}"
+        assert "defer" in tag, f"script is not deferred: {tag}"
+    assert "<script>" not in html
 
 
 def test_ac5_script_contains_digit_logic_only(client: TestClient) -> None:

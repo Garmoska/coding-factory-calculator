@@ -1,4 +1,4 @@
-/* Calculator — layout and numeric keypad styling. */
+/* Calculator — layout, numeric keypad and operations-panel styling. */
 
 /* ---------- Design tokens ---------- */
 :root {
@@ -13,6 +13,10 @@
   --color-key-background: #f7f9fc;
   --color-key-background-active: #e4e9f2;
   --color-key-border: #cdd5e2;
+  --color-operation-background: #e8eef8;
+  --color-operation-border: #c4d2e8;
+  --color-equals-background: #2f6fdb;
+  --color-equals-text: #f7f9fc;
   --color-focus-ring: #2f6fdb;
   --radius-window: 14px;
   --radius-control: 10px;
@@ -75,12 +79,12 @@ body.app-body {
   text-transform: uppercase;
 }
 
-/* ---------- Body: display above the keypad ---------- */
+/* ---------- Body: display, keypad, operations panel, status ---------- */
 .calculator-body {
   display: grid;
   gap: var(--space-unit);
   padding: var(--space-unit);
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
 }
 
 .calculator-display {
@@ -101,7 +105,7 @@ body.app-body {
 
 /* Four equal columns. Buttons are laid out in document order
    (7 8 9 / 4 5 6 / 1 2 3 / 0), so the lone "0" starts the last row and spans
-   a single column (spec open question 1, default). */
+   a single column. */
 .calculator-controls {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -144,6 +148,34 @@ body.app-body {
   outline-offset: 2px;
 }
 
+/* ---------- Operations panel ---------- */
+
+/* Reserved slot for arithmetic operators: two equal columns so new operators
+   can be added without changing the layout. */
+.calculator-operations {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-rows: 1fr;
+  gap: var(--space-unit);
+}
+
+.calculator-key--operation {
+  background-color: var(--color-operation-background);
+  border-color: var(--color-operation-border);
+}
+
+.calculator-key--equals {
+  background-color: var(--color-equals-background);
+  border-color: var(--color-equals-background);
+  color: var(--color-equals-text);
+  font-size: 1.125rem;
+}
+
+.calculator-key--equals:hover,
+.calculator-key--equals:active {
+  background-color: var(--color-titlebar);
+}
+
 .calculator-status {
   margin: 0;
   color: var(--color-muted);
@@ -162,7 +194,8 @@ body.app-body {
     padding: calc(var(--space-unit) * 0.75);
   }
 
-  .calculator-controls {
+  .calculator-controls,
+  .calculator-operations {
     gap: calc(var(--space-unit) * 0.5);
   }
 }
