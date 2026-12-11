@@ -9,6 +9,11 @@
       rel="stylesheet"
       href="{{ url_for('static', path='css/style.css') }}"
     />
+    {#- Calculation state and arithmetic (no DOM access), then the UI wiring. -#}
+    <script
+      src="{{ url_for('static', path='js/calculator-engine.js') }}"
+      defer
+    ></script>
     <script
       src="{{ url_for('static', path='js/app.js') }}"
       defer
@@ -109,8 +114,32 @@
             >0</button>
           </div>
 
+          {#- Operations panel: the reserved slot for arithmetic operators. The
+              operator buttons carry `data-operation` and the equals key carries
+              `data-action`; both are handled by static/js/app.js. -#}
+          <div
+            class="calculator-operations"
+            id="calculator-operations"
+            data-testid="calculator-operations"
+            role="group"
+            aria-label="Operations"
+          >
+            <button
+              class="calculator-key calculator-key--operation"
+              type="button"
+              data-operation="add"
+              aria-label="Plus"
+            >+</button>
+            <button
+              class="calculator-key calculator-key--equals"
+              type="button"
+              data-action="equals"
+              aria-label="Equals"
+            >=</button>
+          </div>
+
           <p class="calculator-status" id="calculator-status" role="status">
-            Enter digits using the keypad.
+            Enter digits, then use the operations keys to calculate.
           </p>
         </div>
       </section>

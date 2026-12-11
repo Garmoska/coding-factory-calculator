@@ -1,0 +1,248 @@
+/**
+ * Calculator — arithmetic engine.
+ *
+ * Pure calculation state and arithmetic for the frontend. Nothing in this file
+ * touches the DOM, so the behaviour can be unit-tested (and mirrored) without a
+ * browser. Values are carried as plain decimal digit strings and summed with
+ * BigInt, which keeps large integer operands exact (no IEEE-754 rounding).
+ */
+(function (global) {
+  "use strict";
+
+  /** Arithmetic operations the panel can select (only "add" so far). */
+  var ADDITION = "add";
+
+  // Both patterns are fully anchored: the trailing `$` is what rejects the
+  // empty string, so corrupt state is refused by `reduce` and `digitsToBigInt`
+  // never treats "" as a number. `tests/test_numeric_keypad.py` pins the anchors.
+  var DIGIT_PATTERN = /^[0-9]$/;
+  var NUMBER_PATTERN = /^[0-9]+$/;
+  var ZERO = BigInt(0);
+  var TEN = BigInt(10);
+
+  /**
+   * Convert a decimal digit string to an exact integer.
+   *
+   * @param {string} text Candidate digit string.
+   * @returns {BigInt} The value, or 0 when the text is not a valid digit string.
+   */
+  function digitsToBigInt(text) {
+    if (typeof text !== "string" || !NUMBER_PATTERN.test(text)) {
+      return ZERO;
+    }
+
+    var value = ZERO;
+    for (var index = 0; index < text.length; index += 1) {
+      value = value * TEN + BigInt(text.charCodeAt(index) - 48);
+    }
+
+    return value;
+  }
+
+  /**
+   * Sum two decimal digit strings.
+   *
+   * @param {string} left Left operand text.
+   * @param {string} right Right operand text.
+   * @returns {string} The exact sum as decimal digits.
+   */
+  function sumStrings(left, right) {
+    return String(digitsToBigInt(left) + digitsToBigInt(right));
+  }
+
+  /**
+   * The state the calculator starts in.
+   *
+   * @returns {{firstOperand: (string|null), currentEntry: string,
+   *   pendingOperation: (string|null), awaitingOperand: boolean,
+   *   hasResult: boolean}} A fresh state object.
+   */
+  function createInitialState() {
+    return {
+      firstOperand: null,
+      currentEntry: "0",
+      pendingOperation: null,
+      awaitingOperand: false,
+      hasResult: false
+    };
+  }
+
+  /**
+   * Compute the display value that follows a digit press.
+   *
+   * Rules:
+   * - the display starts at "0";
+   * - a digit press appends to the current value ("1" then "2" gives "12");
+   * - a digit press replaces a lone leading "0" ("0" then "7" gives "7", while
+   *   "0" then "0" stays "0") — internal zeros are kept ("105" stays "105");
+   * - values are integers only, so the result always matches /^[0-9]+$/.
+   *
+   * @param {string} current Current display text.
+   * @param {string} digit Digit character pressed ("0"-"9").
+   * @returns {string} The next display text, or the unchanged current value
+   *   when either argument is not a valid digit/number string.
+   */
+  function appendDigit(current, digit) {
+    if (typeof digit !== "string" || !DIGIT_PATTERN.test(digit)) {
+      return current;
+    }
+
+    if (typeof current !== "string" || !NUMBER_PATTERN.test(current)) {
+      return digit;
+    }
+
+    return current === "0" ? digit : current + digit;
+  }
+
+  /**
+   * Apply one digit press.
+   *
+   * The first digit after an operator (or after a result) replaces the display;
+   * otherwise the digit appends to the number being entered.
+   *
+   * @param {object} state Current state.
+   * @param {string} digit Digit character ("0"-"9").
+   * @returns {object} The next state.
+   */
+  function applyDigit(state, digit) {
+    if (state.awaitingOperand || state.hasResult) {
+      return {
+        firstOperand: state.firstOperand,
+        currentEntry: digit,
+        pendingOperation: state.pendingOperation,
+        awaitingOperand: false,
+        hasResult: false
+      };
+    }
+
+    return {
+      firstOperand: state.firstOperand,
+      currentEntry: appendDigit(state.currentEntry, digit),
+      pendingOperation: state.pendingOperation,
+      awaitingOperand: false,
+      hasResult: false
+    };
+  }
+
+  /**
+   * Apply one operator press, accumulating left-to-right when an operator is
+   * already pending (5 + 3 + 2 = 10).
+   *
+   * @param {object} state Current state.
+   * @returns {object} The next state.
+   */
+  function applyOperation(state) {
+    if (state.pendingOperation) {
+      var accumulated = sumStrings(state.firstOperand, state.currentEntry);
+
+      return {
+        firstOperand: accumulated,
+        currentEntry: accumulated,
+        pendingOperation: state.pendingOperation,
+        awaitingOperand: true,
+        hasResult: false
+      };
+    }
+
+    return {
+      firstOperand: state.currentEntry,
+      currentEntry: state.currentEntry,
+      pendingOperation: ADDITION,
+      awaitingOperand: true,
+      hasResult: false
+    };
+  }
+
+  /**
+   * Compute the result shown by an equals press.
+   *
+   * @param {object} state State with a pending operation and a first operand.
+   * @returns {string} The result digits.
+   */
+  function evaluatePending(state) {
+    // Equals straight after an operator (5 + =) completes a no-op: the entered
+    // operand is the result, matching the Windows Calculator and spec O2.
+    if (state.awaitingOperand) {
+      return state.firstOperand;
+    }
+
+    return sumStrings(state.firstOperand, state.currentEntry);
+  }
+
+  /**
+   * Apply an equals press.
+   *
+   * With no pending operation the state is returned unchanged, so the display is
+   * untouched and no unexpected result appears.
+   *
+   * @param {object} state Current state.
+   * @returns {object} The next state.
+   */
+  function applyEquals(state) {
+    if (!state.pendingOperation) {
+      return state;
+    }
+
+    return {
+      firstOperand: null,
+      currentEntry: evaluatePending(state),
+      pendingOperation: null,
+      awaitingOperand: false,
+      hasResult: true
+    };
+  }
+
+  /**
+   * Apply one UI action, returning the next state without mutating the input.
+   *
+   * Malformed input (unknown type, missing/invalid digit, corrupt state) never
+   * throws and leaves the state unchanged.
+   *
+   * @param {object} state Current state.
+   * @param {{type: string, digit: (string|undefined),
+   *   operation: (string|undefined)}} input Action to apply.
+   * @returns {object} The next state (the same object when input is invalid).
+   */
+  function reduce(state, input) {
+    if (!state || typeof state !== "object") {
+      return state;
+    }
+
+    if (!input || typeof input !== "object") {
+      return state;
+    }
+
+    if (
+      typeof state.currentEntry !== "string" ||
+      !NUMBER_PATTERN.test(state.currentEntry)
+    ) {
+      return state;
+    }
+
+    if (input.type === "digit") {
+      if (typeof input.digit !== "string" || !DIGIT_PATTERN.test(input.digit)) {
+        return state;
+      }
+      return applyDigit(state, input.digit);
+    }
+
+    if (input.type === "operation" && input.operation === ADDITION) {
+      return applyOperation(state);
+    }
+
+    if (input.type === "equals") {
+      return applyEquals(state);
+    }
+
+    return state;
+  }
+
+  global.CalculatorEngine = {
+    ADDITION: ADDITION,
+    appendDigit: appendDigit,
+    digitsToBigInt: digitsToBigInt,
+    sumStrings: sumStrings,
+    createInitialState: createInitialState,
+    reduce: reduce
+  };
+})(typeof window === "undefined" ? this : window);

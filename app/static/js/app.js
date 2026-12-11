@@ -1,22 +1,29 @@
 /**
  * Calculator — frontend entry point.
  *
- * Bootstraps the single-page application shell and wires the numeric keypad to
- * the display. Only integer digit entry is implemented in this ticket; the
- * arithmetic operations arrive with later tickets.
+ * Bootstraps the single-page application shell, holds the calculation state and
+ * projects it into the DOM. All arithmetic and state transitions live in
+ * static/js/calculator-engine.js (`window.CalculatorEngine`); this file only
+ * wires keys to actions and writes the resulting state to the display.
  */
 (function () {
   "use strict";
+
+  var engine = window.CalculatorEngine;
 
   /** Stable element ids shared with templates/index.html and future modules. */
   var SELECTORS = {
     window: "#calculator",
     display: "#calculator-display",
-    controls: "#calculator-controls"
+    controls: "#calculator-controls",
+    operations: "#calculator-operations",
+    status: "#calculator-status"
   };
 
-  /** Digit keys are found by attribute so no extra element ids are required. */
+  /** Keys are found by attribute so no extra element ids are required. */
   var DIGIT_KEY_SELECTOR = "[data-digit]";
+  var OPERATION_KEY_SELECTOR = "[data-operation]";
+  var EQUALS_KEY_SELECTOR = "[data-action]";
 
   /** The display value used before the user has entered anything. */
   var INITIAL_DISPLAY = "0";
@@ -24,44 +31,30 @@
   var DIGIT_PATTERN = /^[0-9]$/;
   var NUMBER_PATTERN = /^[0-9]+$/;
 
+  /** The status line shown while the user is entering a value. */
+  var IDLE_STATUS = "Enter digits, then use the operations keys to calculate.";
+
+  /** The status line shown once `+` arms the second operand. */
+  var AWAITING_OPERAND_STATUS = "Enter the second number, then press =.";
+
+  /** Mirror of `CalculatorEngine.appendDigit` (kept in sync by the tests). */
+  var appendDigit = engine.appendDigit;
+
   /**
    * Collect the app shell elements.
    *
-   * @returns {{window: HTMLElement|null, display: HTMLElement|null, controls: HTMLElement|null}}
+   * @returns {{window: HTMLElement|null, display: HTMLElement|null,
+   *   controls: HTMLElement|null, operations: HTMLElement|null,
+   *   status: HTMLElement|null}} The shell elements (null when absent).
    */
   function getElements() {
     return {
       window: document.querySelector(SELECTORS.window),
       display: document.querySelector(SELECTORS.display),
-      controls: document.querySelector(SELECTORS.controls)
+      controls: document.querySelector(SELECTORS.controls),
+      operations: document.querySelector(SELECTORS.operations),
+      status: document.querySelector(SELECTORS.status)
     };
-  }
-
-  /**
-   * Compute the display value that follows a digit press.
-   *
-   * Rules (spec R5):
-   * - the display starts at "0";
-   * - a digit press appends to the current value ("1" then "2" gives "12");
-   * - a digit press replaces a lone leading "0" ("0" then "7" gives "7", while
-   *   "0" then "0" stays "0") — internal zeros are kept ("105" stays "105");
-   * - values are integers only, so the result always matches /^[0-9]+$/.
-   *
-   * @param {string} current Current display text.
-   * @param {string} digit Digit character pressed ("0"-"9").
-   * @returns {string} The next display text, or the unchanged current value
-   *   when either argument is not a valid digit/number string.
-   */
-  function appendDigit(current, digit) {
-    if (typeof digit !== "string" || !DIGIT_PATTERN.test(digit)) {
-      return current;
-    }
-
-    if (typeof current !== "string" || !NUMBER_PATTERN.test(current)) {
-      return digit;
-    }
-
-    return current === "0" ? digit : current + digit;
   }
 
   /**
@@ -77,41 +70,180 @@
   }
 
   /**
-   * Handle a click on a keypad button, forwarding digits to the display.
+   * Render the status line. The display always carries the authoritative value;
+   * the status line is a short human-readable echo of the last action.
+   *
+   * @param {HTMLElement|null} status Status element to update.
+   * @param {string} text Message to show.
+   */
+  function renderStatus(status, text) {
+    if (status) {
+      status.textContent = text;
+    }
+  }
+
+  /**
+   * Describe the calculation an equals press completed.
+   *
+   * Only the operands the user actually entered are echoed: pressing `=` right
+   * after an operator (`5 + =`) leaves `awaitingOperand` set, and echoing the
+   * first operand twice would read as a wrong sum (`5 + 5 = 5`). In that case a
+   * single-operand echo (`5 = 5`) is shown instead.
+   *
+   * @param {object} before State captured before the equals press.
+   * @returns {string} Human-readable echo, e.g. `125 + 75 = 200`.
+   */
+  function describeResult(before) {
+    if (before.awaitingOperand) {
+      return before.firstOperand + " = " + before.firstOperand;
+    }
+
+    return (
+      before.firstOperand + " + " + before.currentEntry + " = " + before.result
+    );
+  }
+
+  /**
+   * Create the calculation state holder.
+   *
+   * State is module-scoped and is the only source of truth for the display; the
+   * DOM is a projection of it (never read back into the logic).
+   *
+   * @returns {{get: function(): object, set: function(object): void}} Holder.
+   */
+  function createStateHolder() {
+    var current = engine.createInitialState();
+
+    return {
+      get: function () {
+        return current;
+      },
+      set: function (next) {
+        current = next;
+      }
+    };
+  }
+
+  var calculatorState = createStateHolder();
+
+  /**
+   * Apply one action and re-render when the state changed.
+   *
+   * `reduce` returns the same object for no-op and invalid actions, so the
+   * display is left untouched in those cases.
+   *
+   * @param {object} elements App shell elements.
+   * @param {{type: string, digit: (string|undefined),
+   *   operation: (string|undefined)}} input Action to apply.
+   * @returns {object} The resulting state.
+   */
+  function applyAction(elements, input) {
+    var previous = calculatorState.get();
+    var next = engine.reduce(previous, input);
+
+    if (next === previous) {
+      return previous;
+    }
+
+    calculatorState.set(next);
+    renderDisplay(elements.display, next.currentEntry);
+
+    return next;
+  }
+
+  /**
+   * Handle a click on a digit key.
    *
    * @param {Event} event Click event from a keypad button.
-   * @param {HTMLElement|null} display Display element to update.
+   * @param {object} elements App shell elements.
    */
-  function onKeypadClick(event, display) {
+  function onKeypadClick(event, elements) {
     var key = event.target.closest(DIGIT_KEY_SELECTOR);
 
-    if (!key || !display) {
+    if (!key) {
       return;
     }
 
-    renderDisplay(display, appendDigit(display.textContent.trim(), key.dataset.digit));
+    applyAction(elements, { type: "digit", digit: key.dataset.digit });
+    renderStatus(elements.status, IDLE_STATUS);
+  }
+
+  /**
+   * Handle a click on an operator or equals key.
+   *
+   * @param {Event} event Click event from an operations-panel button.
+   * @param {object} elements App shell elements.
+   */
+  function onOperationsClick(event, elements) {
+    var equalsKey = event.target.closest(EQUALS_KEY_SELECTOR);
+    var operationKey = equalsKey ? null : event.target.closest(OPERATION_KEY_SELECTOR);
+    var before = calculatorState.get();
+    var after;
+
+    if (operationKey) {
+      applyAction(elements, {
+        type: "operation",
+        operation: operationKey.dataset.operation
+      });
+      renderStatus(elements.status, AWAITING_OPERAND_STATUS);
+      return;
+    }
+
+    if (!equalsKey) {
+      return;
+    }
+
+    after = applyAction(elements, { type: "equals" });
+
+    if (after.hasResult && before.pendingOperation) {
+      renderStatus(
+        elements.status,
+        describeResult({
+          firstOperand: before.firstOperand,
+          currentEntry: before.currentEntry,
+          awaitingOperand: before.awaitingOperand,
+          result: after.currentEntry
+        })
+      );
+    }
   }
 
   /**
    * Attach the digit-entry behaviour to the keypad.
    *
    * @param {HTMLElement|null} controls Keypad container.
-   * @param {HTMLElement|null} display Display element to update.
+   * @param {object} elements App shell elements.
    */
-  function bindKeypad(controls, display) {
-    if (!controls || !display) {
+  function bindKeypad(controls, elements) {
+    if (!controls) {
       return;
     }
 
     // Delegated so keystrokes work for every `[data-digit]` button at once.
     controls.addEventListener("click", function (event) {
-      onKeypadClick(event, display);
+      onKeypadClick(event, elements);
     });
   }
 
   /**
-   * Initialise the app shell and the numeric keypad. Safe to call before or
-   * after DOM parsing.
+   * Attach the operator/equals behaviour to the operations panel.
+   *
+   * @param {HTMLElement|null} operations Operations panel container.
+   * @param {object} elements App shell elements.
+   */
+  function bindOperations(operations, elements) {
+    if (!operations) {
+      return;
+    }
+
+    operations.addEventListener("click", function (event) {
+      onOperationsClick(event, elements);
+    });
+  }
+
+  /**
+   * Initialise the app shell, the numeric keypad and the operations panel.
+   * Safe to call before or after DOM parsing.
    */
   function init() {
     var elements = getElements();
@@ -120,8 +252,11 @@
       return;
     }
 
+    calculatorState.set(engine.createInitialState());
     renderDisplay(elements.display, INITIAL_DISPLAY);
-    bindKeypad(elements.controls, elements.display);
+    renderStatus(elements.status, IDLE_STATUS);
+    bindKeypad(elements.controls, elements);
+    bindOperations(elements.operations, elements);
 
     elements.window.dataset.ready = "true";
     elements.window.dispatchEvent(
