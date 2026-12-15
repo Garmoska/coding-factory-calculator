@@ -54,7 +54,9 @@ BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE | re
 BUTTON_TAG_PATTERN = re.compile(r"<button\b[^>]*>", re.IGNORECASE)
 
 EXPECTED_DIGIT_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
-EXPECTED_OPERATION_ORDER = ["+", "="]
+# CALC-8 inserts the `×` multiplication key between `+` and `=` in the
+# operations panel; the addition workflow below is otherwise unchanged.
+EXPECTED_OPERATION_ORDER = ["+", "×", "="]
 
 
 # --------------------------------------------------------------------------
@@ -200,7 +202,7 @@ def test_operations_panel_exists_with_group_semantics(client: TestClient) -> Non
 
 
 def test_operations_panel_contains_plus_then_equals(client: TestClient) -> None:
-    """AC1: exactly two keys — `+` then `=` — each non-submitting and labelled."""
+    """AC1: the keys are `+`, `×` then `=` — each non-submitting and labelled."""
     panel = OPERATIONS_PATTERN.search(client.get("/").text)
     assert panel is not None, "operations region not found"
     inner = panel.group(1)
@@ -209,14 +211,17 @@ def test_operations_panel_contains_plus_then_equals(client: TestClient) -> None:
     assert labels == EXPECTED_OPERATION_ORDER
 
     tags = BUTTON_TAG_PATTERN.findall(inner)
-    assert len(tags) == 2
+    assert len(tags) == 3
     for tag in tags:
         assert re.search(r'type="button"', tag), f"missing type=button: {tag}"
 
     assert re.search(r'data-operation="add"', tags[0])
     assert re.search(r'aria-label="Plus"', tags[0])
-    assert re.search(r'data-action="equals"', tags[1])
-    assert re.search(r'aria-label="Equals"', tags[1])
+    # CALC-8 inserts the multiplication key between `+` and `=`.
+    assert re.search(r'data-operation="multiply"', tags[1])
+    assert re.search(r'aria-label="Multiply"', tags[1])
+    assert re.search(r'data-action="equals"', tags[2])
+    assert re.search(r'aria-label="Equals"', tags[2])
 
     assert "<input" not in inner.lower()
     assert "onclick" not in inner.lower()

@@ -1,4 +1,4 @@
-"""CALC-6 — status-line echo copy after a completed calculation.
+"""CALC-6/CALC-8 — status-line echo copy after a completed calculation.
 
 ``#calculator-status`` is only an echo; the display is the authoritative place a
 result appears (spec R4.1). The echo is still user-visible, so it must describe
@@ -9,6 +9,12 @@ defines the *display* result exactly (``5``, ``hasResult=true``) and open
 question O2 documents it as the deterministic no-op. Because only one operand
 was entered, echoing ``5 + 5 = 5`` would read as a wrong sum, so ``app.js``
 echoes the single operand instead (``5 = 5``).
+
+CALC-8 update: the operator glyph is no longer hard-coded. ``app.js`` derives it
+from ``before.pendingOperation`` through ``operationSymbol``, so a multiplication
+result reads ``12 × 3 = 36`` rather than ``12 + 3 = 36``. The mirrored ``_echo``
+below was updated to match that shipped rule (it previously hard-coded ``+`` and
+had no ``pendingOperation`` input at all, so it no longer mirrored the script).
 """
 
 from __future__ import annotations
@@ -22,12 +28,26 @@ SCRIPT = (
     Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "app.js"
 ).read_text(encoding="utf-8")
 
+# Mirror of the `OPERATION_SYMBOLS` table in app.js.
+OPERATION_SYMBOLS = {"add": "+", "multiply": "×"}
+
+
+def _symbol(operation: object) -> str:
+    """Mirror of ``operationSymbol`` — unknown/missing falls back to `+`."""
+    if operation in OPERATION_SYMBOLS:
+        return OPERATION_SYMBOLS[operation]
+    return OPERATION_SYMBOLS["add"]
+
 
 def _echo(before: dict, result: str) -> str:
     """Reproduce app.js's ``describeResult`` for a completed calculation."""
     if before["awaitingOperand"]:
         return f"{before['firstOperand']} = {before['firstOperand']}"
-    return f"{before['firstOperand']} + {before['currentEntry']} = {result}"
+    return (
+        f"{before['firstOperand']} "
+        f"{_symbol(before.get('pendingOperation'))} "
+        f"{before['currentEntry']} = {result}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -35,20 +55,67 @@ def _echo(before: dict, result: str) -> str:
     [
         # Normal completion: first operand + second operand = sum.
         (
-            {"firstOperand": "125", "currentEntry": "75", "awaitingOperand": False},
+            {
+                "firstOperand": "125",
+                "currentEntry": "75",
+                "awaitingOperand": False,
+                "pendingOperation": "add",
+            },
             "200",
             "125 + 75 = 200",
         ),
         (
-            {"firstOperand": "12", "currentEntry": "34", "awaitingOperand": False},
+            {
+                "firstOperand": "12",
+                "currentEntry": "34",
+                "awaitingOperand": False,
+                "pendingOperation": "add",
+            },
             "46",
             "12 + 34 = 46",
         ),
+        # CALC-8: a multiplication echoes the multiplication glyph.
+        (
+            {
+                "firstOperand": "12",
+                "currentEntry": "3",
+                "awaitingOperand": False,
+                "pendingOperation": "multiply",
+            },
+            "36",
+            "12 × 3 = 36",
+        ),
+        (
+            {
+                "firstOperand": "125",
+                "currentEntry": "75",
+                "awaitingOperand": False,
+                "pendingOperation": "multiply",
+            },
+            "9375",
+            "125 × 75 = 9375",
+        ),
         # Equals straight after the operator: only one operand was entered.
         (
-            {"firstOperand": "5", "currentEntry": "5", "awaitingOperand": True},
+            {
+                "firstOperand": "5",
+                "currentEntry": "5",
+                "awaitingOperand": True,
+                "pendingOperation": "add",
+            },
             "5",
             "5 = 5",
+        ),
+        # Single-operand echo is glyph-free for multiplication too.
+        (
+            {
+                "firstOperand": "12",
+                "currentEntry": "12",
+                "awaitingOperand": True,
+                "pendingOperation": "multiply",
+            },
+            "12",
+            "12 = 12",
         ),
     ],
 )
@@ -60,12 +127,44 @@ def test_status_echo_shape(before: dict, result: str, expected: str) -> None:
 def test_equals_after_operator_echo_states_one_operand() -> None:
     """``5 + =`` must not echo ``5 + 5 = 5`` (it would read as a wrong sum)."""
     echo = _echo(
-        {"firstOperand": "5", "currentEntry": "5", "awaitingOperand": True}, "5"
+        {
+            "firstOperand": "5",
+            "currentEntry": "5",
+            "awaitingOperand": True,
+            "pendingOperation": "add",
+        },
+        "5",
     )
 
     assert echo == "5 = 5"
     assert echo != "5 + 5 = 5"
     assert echo.split(" = ")[-1] == "5", "the echoed result must match the display"
+
+
+def test_multiplication_echo_never_shows_a_plus_sign() -> None:
+    """CALC-8: a product must not be echoed as a sum."""
+    echo = _echo(
+        {
+            "firstOperand": "12",
+            "currentEntry": "3",
+            "awaitingOperand": False,
+            "pendingOperation": "multiply",
+        },
+        "36",
+    )
+
+    assert echo == "12 × 3 = 36"
+    assert " + " not in echo, "multiplication echo still uses the addition glyph"
+    assert echo.endswith("36"), "the echoed result must match the display"
+
+
+def test_unknown_or_missing_operation_falls_back_to_the_addition_glyph() -> None:
+    """The echo stays readable for a corrupt/missing `pendingOperation`."""
+    base = {"firstOperand": "2", "currentEntry": "3", "awaitingOperand": False}
+
+    assert _echo(dict(base), "5") == "2 + 3 = 5"
+    assert _echo(dict(base, pendingOperation=None), "5") == "2 + 3 = 5"
+    assert _echo(dict(base, pendingOperation="divide"), "5") == "2 + 3 = 5"
 
 
 def test_app_echo_consults_the_operand_state() -> None:
@@ -74,3 +173,14 @@ def test_app_echo_consults_the_operand_state() -> None:
     assert "awaitingOperand" in SCRIPT
     assert 'before.firstOperand + " = " + before.firstOperand' in SCRIPT
     assert re.search(r"renderStatus\(", SCRIPT)
+
+
+def test_app_echo_consults_the_pending_operation_glyph() -> None:
+    """CALC-8: the echoed glyph comes from state, not a hard-coded `+`."""
+    assert "operationSymbol(" in SCRIPT
+    assert "OPERATION_SYMBOLS[engine.MULTIPLICATION]" in SCRIPT
+    assert '"×"' in SCRIPT
+
+    body = SCRIPT.split("function describeResult(", 1)[1].split("\n  }", 1)[0]
+    assert "before.pendingOperation" in body
+    assert '" + "' not in body, "describeResult still hard-codes the plus sign"

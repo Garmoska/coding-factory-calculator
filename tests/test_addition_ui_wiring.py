@@ -155,8 +155,9 @@ def test_every_rendered_key_is_dispatchable_by_app_js(client: TestClient) -> Non
     """A key without a data attribute is a dead button in the addition flow."""
     mapping = _key_labels(client.get("/").text)
 
-    assert set(mapping) == {str(d) for d in range(10)} | {"+", "="}
+    assert set(mapping) == {str(d) for d in range(10)} | {"+", "×", "="}
     assert mapping["+"] == "operation:add"
+    assert mapping["×"] == "operation:multiply"
     assert mapping["="] == "action:equals"
     for digit in "0123456789":
         assert mapping[digit] == f"digit:{digit}"

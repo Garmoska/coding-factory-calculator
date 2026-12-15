@@ -24,6 +24,7 @@ tests/
   test_app.py          # App startup + main page tests
   test_static_assets.py# Static CSS/JS serving tests
   test_addition_operation.py # Addition workflow, operations panel and `=` key
+  test_multiplication_operation.py # Multiplication workflow (`×`)
 pytest.ini             # pytest configuration
 requirements.txt       # Pinned runtime and test dependencies
 ```
@@ -76,15 +77,21 @@ Then open <http://127.0.0.1:8000/> in a browser. The page shows a window titled
 ## Using the calculator
 
 - Enter the first number with the numeric keypad.
-- Press `+` to select the addition operation.
+- Press `+` or `×` to select the addition or multiplication operation.
 - Enter the second number — the first digit replaces the previous display value.
-- Press `=` to calculate; the sum replaces the display value.
-- Pressing a numeric key after a result starts a new number.
-- `=` with no pending operation leaves the display unchanged; `+` immediately
-  followed by `=` keeps the entered operand as the result.
+- Press `=` to calculate; the sum or product replaces the display value.
+- Pressing a numeric key after a result starts a new number; pressing an
+  operator after a result continues from the displayed value.
+- `=` with no pending operation leaves the display unchanged; an operator
+  immediately followed by `=` keeps the entered operand as the result.
+- Chained operators evaluate left to right, like the Windows Calculator:
+  `5 + 3 × 2 = 16` (the pending operation is applied when the next operator
+  is pressed).
 
-Only integer addition is implemented so far. Results are exact for arbitrarily
-large integers (BigInt-backed arithmetic, no floating-point rounding).
+Only integer addition and multiplication are implemented so far. Results are
+exact for arbitrarily large integers (BigInt-backed arithmetic, no
+floating-point rounding), and there is no decimal-point key yet, so operands
+are whole numbers.
 
 ## Run the tests
 
@@ -99,10 +106,11 @@ and the calculator's interaction sequences behave as specified.
 
 ## Current scope
 
-Implemented: the runnable skeleton, the numeric keypad and the addition operation
-with an operations panel (`+`) and an `=` key. Subtraction, multiplication,
-division, a decimal point, sign toggle, clear/backspace and physical-keyboard input
-are not implemented yet; the operations panel is reserved for those future
+Implemented: the runnable skeleton, the numeric keypad and the addition and
+multiplication operations with an operations panel (`+`, `×`) and an `=` key.
+Subtraction, division, a decimal point, sign toggle, clear/backspace and
+physical-keyboard input are not implemented yet; the operations panel is
+reserved for those future
 operators, and the HTML exposes stable ids (`#calculator`, `#calculator-display`,
 `#calculator-controls`, `#calculator-operations`) so later tickets can attach
 behavior without restructuring the project.

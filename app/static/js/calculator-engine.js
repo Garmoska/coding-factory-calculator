@@ -3,14 +3,15 @@
  *
  * Pure calculation state and arithmetic for the frontend. Nothing in this file
  * touches the DOM, so the behaviour can be unit-tested (and mirrored) without a
- * browser. Values are carried as plain decimal digit strings and summed with
+ * browser. Values are carried as plain decimal digit strings and computed with
  * BigInt, which keeps large integer operands exact (no IEEE-754 rounding).
  */
 (function (global) {
   "use strict";
 
-  /** Arithmetic operations the panel can select (only "add" so far). */
+  /** Arithmetic operations the panel can select. */
   var ADDITION = "add";
+  var MULTIPLICATION = "multiply";
 
   // Both patterns are fully anchored: the trailing `$` is what rejects the
   // empty string, so corrupt state is refused by `reduce` and `digitsToBigInt`
@@ -48,6 +49,36 @@
    */
   function sumStrings(left, right) {
     return String(digitsToBigInt(left) + digitsToBigInt(right));
+  }
+
+  /**
+   * Multiply two decimal digit strings.
+   *
+   * @param {string} left Left operand text.
+   * @param {string} right Right operand text.
+   * @returns {string} The exact product as decimal digits.
+   */
+  function multiplyStrings(left, right) {
+    return String(digitsToBigInt(left) * digitsToBigInt(right));
+  }
+
+  /**
+   * Apply one arithmetic operation to two operand texts.
+   *
+   * Unknown operation names fall back to addition, the first operation the
+   * calculator supported, so a corrupt `pendingOperation` never throws.
+   *
+   * @param {string} operation Operation name ("add" or "multiply").
+   * @param {string} left Left operand text.
+   * @param {string} right Right operand text.
+   * @returns {string} The exact result as decimal digits.
+   */
+  function calculate(operation, left, right) {
+    if (operation === MULTIPLICATION) {
+      return multiplyStrings(left, right);
+    }
+
+    return sumStrings(left, right);
   }
 
   /**
@@ -125,20 +156,30 @@
   }
 
   /**
-   * Apply one operator press, accumulating left-to-right when an operator is
-   * already pending (5 + 3 + 2 = 10).
+   * Apply one operator press.
+   *
+   * When an operator is already pending the calculation is accumulated
+   * left-to-right with that *pending* operator, then the newly pressed
+   * operator takes over for the next operand: `5 + 3 + 2 = 10` and
+   * `5 + 3 × 2 = 16` (the `+` is evaluated before the `×` arms the second
+   * operand, matching the Windows Calculator's immediate-execution model).
    *
    * @param {object} state Current state.
+   * @param {string} operation Operation name pressed ("add" or "multiply").
    * @returns {object} The next state.
    */
-  function applyOperation(state) {
+  function applyOperation(state, operation) {
     if (state.pendingOperation) {
-      var accumulated = sumStrings(state.firstOperand, state.currentEntry);
+      var accumulated = calculate(
+        state.pendingOperation,
+        state.firstOperand,
+        state.currentEntry
+      );
 
       return {
         firstOperand: accumulated,
         currentEntry: accumulated,
-        pendingOperation: state.pendingOperation,
+        pendingOperation: operation,
         awaitingOperand: true,
         hasResult: false
       };
@@ -147,7 +188,7 @@
     return {
       firstOperand: state.currentEntry,
       currentEntry: state.currentEntry,
-      pendingOperation: ADDITION,
+      pendingOperation: operation,
       awaitingOperand: true,
       hasResult: false
     };
@@ -166,7 +207,11 @@
       return state.firstOperand;
     }
 
-    return sumStrings(state.firstOperand, state.currentEntry);
+    return calculate(
+      state.pendingOperation,
+      state.firstOperand,
+      state.currentEntry
+    );
   }
 
   /**
@@ -195,8 +240,8 @@
   /**
    * Apply one UI action, returning the next state without mutating the input.
    *
-   * Malformed input (unknown type, missing/invalid digit, corrupt state) never
-   * throws and leaves the state unchanged.
+   * Malformed input (unknown type, missing/invalid digit, unknown operation,
+   * corrupt state) never throws and leaves the state unchanged.
    *
    * @param {object} state Current state.
    * @param {{type: string, digit: (string|undefined),
@@ -226,8 +271,11 @@
       return applyDigit(state, input.digit);
     }
 
-    if (input.type === "operation" && input.operation === ADDITION) {
-      return applyOperation(state);
+    if (
+      input.type === "operation" &&
+      (input.operation === ADDITION || input.operation === MULTIPLICATION)
+    ) {
+      return applyOperation(state, input.operation);
     }
 
     if (input.type === "equals") {
@@ -239,9 +287,11 @@
 
   global.CalculatorEngine = {
     ADDITION: ADDITION,
+    MULTIPLICATION: MULTIPLICATION,
     appendDigit: appendDigit,
     digitsToBigInt: digitsToBigInt,
     sumStrings: sumStrings,
+    multiplyStrings: multiplyStrings,
     createInitialState: createInitialState,
     reduce: reduce
   };

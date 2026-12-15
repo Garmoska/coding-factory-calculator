@@ -34,8 +34,13 @@
   /** The status line shown while the user is entering a value. */
   var IDLE_STATUS = "Enter digits, then use the operations keys to calculate.";
 
-  /** The status line shown once `+` arms the second operand. */
+  /** The status line shown once an operator arms the second operand. */
   var AWAITING_OPERAND_STATUS = "Enter the second number, then press =.";
+
+  /** The operator symbols echoed back in the status line, by operation name. */
+  var OPERATION_SYMBOLS = {};
+  OPERATION_SYMBOLS[engine.ADDITION] = "+";
+  OPERATION_SYMBOLS[engine.MULTIPLICATION] = "×";
 
   /** Mirror of `CalculatorEngine.appendDigit` (kept in sync by the tests). */
   var appendDigit = engine.appendDigit;
@@ -83,12 +88,32 @@
   }
 
   /**
+   * The symbol shown in the status echo for an operation name.
+   *
+   * Falls back to the addition symbol for an unknown/missing operation so the
+   * echo is always a readable expression.
+   *
+   * @param {string|null|undefined} operation Pending operation name.
+   * @returns {string} The operator symbol, e.g. `+` or `×`.
+   */
+  function operationSymbol(operation) {
+    if (OPERATION_SYMBOLS[operation]) {
+      return OPERATION_SYMBOLS[operation];
+    }
+
+    return OPERATION_SYMBOLS[engine.ADDITION];
+  }
+
+  /**
    * Describe the calculation an equals press completed.
    *
    * Only the operands the user actually entered are echoed: pressing `=` right
    * after an operator (`5 + =`) leaves `awaitingOperand` set, and echoing the
    * first operand twice would read as a wrong sum (`5 + 5 = 5`). In that case a
    * single-operand echo (`5 = 5`) is shown instead.
+   *
+   * The operator symbol comes from the pending operation captured before the
+   * equals press, so a multiplication result reads `12 × 3 = 36`.
    *
    * @param {object} before State captured before the equals press.
    * @returns {string} Human-readable echo, e.g. `125 + 75 = 200`.
@@ -99,7 +124,13 @@
     }
 
     return (
-      before.firstOperand + " + " + before.currentEntry + " = " + before.result
+      before.firstOperand +
+      " " +
+      operationSymbol(before.pendingOperation) +
+      " " +
+      before.currentEntry +
+      " = " +
+      before.result
     );
   }
 
@@ -201,6 +232,7 @@
         describeResult({
           firstOperand: before.firstOperand,
           currentEntry: before.currentEntry,
+          pendingOperation: before.pendingOperation,
           awaitingOperand: before.awaitingOperand,
           result: after.currentEntry
         })
