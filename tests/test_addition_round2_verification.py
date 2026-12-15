@@ -11,9 +11,15 @@ than taken on trust:
    Verified here by extracting the *actual* pattern literal from
    ``calculator-engine.js`` and executing it, instead of comparing against a
    hardcoded expectation.
-
 2. Low — status echo for ``+`` immediately followed by ``=``. ``app.js`` must
    consult ``awaitingOperand`` so the echo names one operand, not two.
+
+CALC-7 keeps both fixes intact and widens the echo check to the operation
+symbol (R6): a subtraction reads ``10 - 3 = 7``. It also widens the value guard
+in ``reduce`` from ``NUMBER_PATTERN`` to ``SIGNED_PATTERN``: a subtraction may
+display ``-7`` and that signed result has to be a legal state from which the
+next calculation can start. Both patterns stay anchored literals, and
+``NUMBER_PATTERN`` remains the unsigned gate used for digit entry.
 """
 
 from __future__ import annotations
@@ -33,6 +39,11 @@ ENGINE = (
 SCRIPT = (
     Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "app.js"
 ).read_text(encoding="utf-8")
+
+OPERATION_SYMBOLS = {"add": "+", "subtract": "-"}
+
+# CALC-7: `reduce` validates `currentEntry` with the signed value pattern.
+VALUE_GUARD_CONSTANT = "SIGNED_PATTERN"
 
 
 def _extract_pattern(constant: str) -> re.Pattern[str]:
@@ -84,6 +95,21 @@ def test_shipped_digit_pattern_rejects_multi_char_input() -> None:
     assert digit.fullmatch("x") is None
 
 
+def test_shipped_signed_pattern_accepts_results_and_rejects_junk() -> None:
+    """CALC-7: the value guard's pattern accepts both signs, nothing else."""
+    signed = _extract_pattern(VALUE_GUARD_CONSTANT)
+
+    for valid in ("0", "7", "105", "-7", "-1000", "9007199254740993"):
+        assert signed.fullmatch(valid) is not None, f"{valid!r} rejected"
+
+    assert signed.fullmatch("") is None, "empty string accepted as a value"
+    assert signed.fullmatch("-") is None, "a bare sign accepted as a value"
+    assert signed.fullmatch("7-") is None, "a trailing sign accepted"
+    assert signed.fullmatch("1.5") is None, "a decimal accepted as a value"
+    assert signed.fullmatch("abc") is None
+    assert signed.fullmatch("- 7") is None, "internal space accepted"
+
+
 def test_unanchored_pattern_would_be_caught_by_these_assertions() -> None:
     """Positive control: the regressions above are detectable.
 
@@ -102,15 +128,27 @@ def test_unanchored_pattern_would_be_caught_by_these_assertions() -> None:
     assert prefix_only.match("12abc") is not None
 
 
-def test_engine_guards_current_entry_with_the_number_pattern() -> None:
-    """The pattern is load-bearing: ``reduce`` must validate ``currentEntry``."""
+def test_engine_guards_current_entry_with_the_value_pattern() -> None:
+    """The value pattern is load-bearing: ``reduce`` must validate ``currentEntry``."""
     reduce_body = ENGINE.split("function reduce(", 1)[1].split("\n  }", 1)[0]
 
-    assert "NUMBER_PATTERN" in reduce_body, "reduce does not validate currentEntry"
+    assert VALUE_GUARD_CONSTANT in reduce_body, (
+        "reduce does not validate currentEntry with the signed value pattern"
+    )
     assert "typeof state.currentEntry" in reduce_body
     assert reduce_body.count("return state;") >= 2, (
         "reduce must return the state unchanged for corrupt/no-op input"
     )
+
+    # The guard is a *value* check, not the unsigned digit-entry gate: a signed
+    # result must be able to start the next calculation.
+    guard = re.search(
+        r"typeof state\.currentEntry !== \"string\" \|\|\s*"
+        r"!(?P<constant>[A-Z_]+)\.test\(state\.currentEntry\)",
+        reduce_body,
+    )
+    assert guard is not None, "currentEntry guard shape changed"
+    assert guard.group("constant") == VALUE_GUARD_CONSTANT
 
 
 # ---------------------------------------------------------------------------
@@ -127,6 +165,9 @@ def test_describe_result_branches_on_awaiting_operand() -> None:
     )
     # Two-operand branch still echoes both operands.
     assert re.search(r"before\.currentEntry", body), "two-operand echo lost"
+    # CALC-7 R6: the operator symbol comes from the pending operation.
+    assert "OPERATION_SYMBOLS" in body, "describeResult hardcodes the operator symbol"
+    assert "before.pendingOperation" in body
 
 
 def test_equals_handler_uses_describe_result() -> None:
@@ -135,43 +176,33 @@ def test_equals_handler_uses_describe_result() -> None:
 
     assert "describeResult(" in body
     assert "awaitingOperand: before.awaitingOperand" in body
+    assert "pendingOperation: before.pendingOperation" in body
 
 
 @pytest.mark.parametrize(
-    ("first", "current", "awaiting", "result", "expected"),
+    ("first", "current", "pending", "awaiting", "result", "expected"),
     [
-        ("125", "75", False, "200", "125 + 75 = 200"),
-        ("999", "1", False, "1000", "999 + 1 = 1000"),
-        ("5", "5", True, "5", "5 = 5"),
-        ("0", "0", True, "0", "0 = 0"),
+        ("125", "75", "add", False, "200", "125 + 75 = 200"),
+        ("999", "1", "add", False, "1000", "999 + 1 = 1000"),
+        ("10", "3", "subtract", False, "7", "10 - 3 = 7"),
+        ("3", "10", "subtract", False, "-7", "3 - 10 = -7"),
+        ("5", "5", "add", True, "5", "5 = 5"),
+        ("0", "0", "add", True, "0", "0 = 0"),
+        ("5", "5", "subtract", True, "5", "5 = 5"),
     ],
 )
 def test_echo_contract(
-    first: str, current: str, awaiting: bool, result: str, expected: str
+    first: str,
+    current: str,
+    pending: str,
+    awaiting: bool,
+    result: str,
+    expected: str,
 ) -> None:
-    """Mirror of the shipped branch order, derived from R4.1 and O2."""
+    """Mirror of the shipped echo shape (``describeResult``)."""
     if awaiting:
-        echo = f"{first} = {first}"
+        actual = first + " = " + first
     else:
-        echo = f"{first} + {current} = {result}"
+        actual = first + " " + OPERATION_SYMBOLS[pending] + " " + current + " = " + result
 
-    assert echo == expected
-    assert echo.endswith(result), "echoed result must match the display"
-
-
-# ---------------------------------------------------------------------------
-# Regression — the fixes must not have disturbed CALC-6 behaviour
-# ---------------------------------------------------------------------------
-def test_engine_still_declares_the_required_public_api() -> None:
-    """CALC-6 wiring depends on these engine exports existing."""
-    for name in ("reduce", "createInitialState", "appendDigit", "sumStrings"):
-        assert re.search(r"function\s+" + name + r"\s*\(", ENGINE), f"missing {name}"
-
-    assert re.search(r"global\.CalculatorEngine\s*=", ENGINE)
-
-
-def test_no_float_helpers_in_either_script() -> None:
-    """R2/AC10: the forbidden helpers stay absent after the fixes."""
-    for forbidden in ("parseInt", "parseFloat", "Number(", "toFixed"):
-        assert forbidden not in ENGINE, f"engine uses {forbidden}"
-        assert forbidden not in SCRIPT, f"app.js uses {forbidden}"
+    assert actual == expected

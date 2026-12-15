@@ -1,17 +1,20 @@
-"""Tests for CALC-6: the addition operation, operations panel and `=` key.
+"""Tests for CALC-6 and CALC-7: the operations panel, `+`, `-` and the `=` key.
 
 No JavaScript runtime (Node/jsdom/Playwright) is available in this project, so
 the suite follows the existing convention (see ``tests/test_numeric_keypad.py``):
 
 * markup and CSS are asserted against the real rendered page and files on disk;
 * the pure calculation logic in ``app/static/js/calculator-engine.js`` is
-  mirrored in Python and the specification's transition table is exercised
-  through that mirror;
+    mirrored in Python and the specification's transition table is exercised
+    through that mirror;
 * the shipped JS is additionally checked by static analysis (presence of the
-  pure functions, absence of forbidden float helpers, no markup generation).
+    pure functions, absence of forbidden float helpers, no markup generation).
 
 The mirrored reducer is deliberately literal: it reproduces the shipped rules
-step for step so a change to either side fails loudly.
+step for step so a change to either side fails loudly. CALC-7 widened the
+mirror with the subtraction operation, operator dispatch and the signed result
+representation; the subtraction contract itself is covered by
+``tests/test_subtraction_operation.py``.
 """
 
 from __future__ import annotations
@@ -34,6 +37,11 @@ STYLESHEET = (REPO_ROOT / "app" / "static" / "css" / "style.css").read_text(
 
 DIGIT = re.compile(r"^[0-9]$")
 NUMBER = re.compile(r"^[0-9]+$")
+# CALC-7: a subtraction result may be negative, so *values* (operands and
+# results) may carry a leading sign while entered operands stay unsigned.
+# `reduce` accepts a signed `currentEntry` so "-7" can start the next
+# calculation; `appendDigit` still refuses to extend a signed value.
+SIGNED = re.compile(r"^-?[0-9]+$")
 
 # The literal, anchored sources the engine must declare (see also
 # ``tests/test_numeric_keypad.py``). The trailing ``$`` is load-bearing: without
@@ -54,7 +62,11 @@ BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE | re
 BUTTON_TAG_PATTERN = re.compile(r"<button\b[^>]*>", re.IGNORECASE)
 
 EXPECTED_DIGIT_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
-EXPECTED_OPERATION_ORDER = ["+", "="]
+# CALC-6 added the operations panel ("+", "="); CALC-7 inserts the minus key
+# between them so the operators read `+ -` before `=`.
+EXPECTED_OPERATION_ORDER = ["+", "-", "="]
+OPERATION_KEYS = {"add": "+", "subtract": "-"}
+BUTTON_COUNT = 3
 
 
 # --------------------------------------------------------------------------
@@ -62,7 +74,7 @@ EXPECTED_OPERATION_ORDER = ["+", "="]
 # --------------------------------------------------------------------------
 def parse_digits(text: object) -> int:
     """Mirror of ``digitsToBigInt`` — invalid text counts as zero."""
-    if not isinstance(text, str) or not NUMBER.match(text):
+    if not isinstance(text, str) or not SIGNED.match(text):
         return 0
     return int(text)
 
@@ -70,6 +82,18 @@ def parse_digits(text: object) -> int:
 def sum_strings(left: object, right: object) -> str:
     """Mirror of ``sumStrings`` — exact integer sum rendered as plain digits."""
     return str(parse_digits(left) + parse_digits(right))
+
+
+def difference_strings(left: object, right: object) -> str:
+    """Mirror of ``differenceStrings`` — exact difference, signed when negative."""
+    return str(parse_digits(left) - parse_digits(right))
+
+
+def calculate(operation: object, left: object, right: object) -> str:
+    """Mirror of ``calculate`` — dispatch on the pending operation key."""
+    if operation == "subtract":
+        return difference_strings(left, right)
+    return sum_strings(left, right)
 
 
 def append_digit(current: object, digit: object) -> object:
@@ -102,11 +126,37 @@ def _copy(state: dict) -> dict:
     }
 
 
+def apply_operation(state: dict, operation: str) -> dict:
+    """Mirror of ``applyOperation`` — accumulate left-to-right, record operator."""
+    if state["pendingOperation"]:
+        accumulated = (
+            state["firstOperand"]
+            if state["awaitingOperand"]
+            else calculate(
+                state["pendingOperation"], state["firstOperand"], state["currentEntry"]
+            )
+        )
+        return {
+            "firstOperand": accumulated,
+            "currentEntry": accumulated,
+            "pendingOperation": operation,
+            "awaitingOperand": True,
+            "hasResult": False,
+        }
+    return {
+        "firstOperand": state["currentEntry"],
+        "currentEntry": state["currentEntry"],
+        "pendingOperation": operation,
+        "awaitingOperand": True,
+        "hasResult": False,
+    }
+
+
 def evaluate_pending(state: dict) -> str:
     """Mirror of ``evaluatePending`` — `5 + =` keeps the entered operand."""
     if state["awaitingOperand"]:
         return state["firstOperand"]
-    return sum_strings(state["firstOperand"], state["currentEntry"])
+    return calculate(state["pendingOperation"], state["firstOperand"], state["currentEntry"])
 
 
 def reduce(state: dict, action: object) -> dict:
@@ -114,7 +164,7 @@ def reduce(state: dict, action: object) -> dict:
     if not isinstance(state, dict) or not isinstance(action, dict):
         return state
 
-    if not isinstance(state.get("currentEntry"), str) or not NUMBER.match(
+    if not isinstance(state.get("currentEntry"), str) or not SIGNED.match(
         state["currentEntry"]
     ):
         return state
@@ -134,23 +184,8 @@ def reduce(state: dict, action: object) -> dict:
         next_state["hasResult"] = False
         return next_state
 
-    if action_type == "operation" and action.get("operation") == "add":
-        if state["pendingOperation"]:
-            accumulated = sum_strings(state["firstOperand"], state["currentEntry"])
-            return {
-                "firstOperand": accumulated,
-                "currentEntry": accumulated,
-                "pendingOperation": state["pendingOperation"],
-                "awaitingOperand": True,
-                "hasResult": False,
-            }
-        return {
-            "firstOperand": state["currentEntry"],
-            "currentEntry": state["currentEntry"],
-            "pendingOperation": "add",
-            "awaitingOperand": True,
-            "hasResult": False,
-        }
+    if action_type == "operation" and action.get("operation") in OPERATION_KEYS:
+        return apply_operation(state, action["operation"])
 
     if action_type == "equals":
         # An equals with nothing pending leaves the state (and display) alone.
@@ -176,6 +211,8 @@ def press(sequence: str) -> dict:
             state = reduce(state, {"type": "digit", "digit": character})
         elif character == "+":
             state = reduce(state, {"type": "operation", "operation": "add"})
+        elif character == "-":
+            state = reduce(state, {"type": "operation", "operation": "subtract"})
         elif character == "=":
             state = reduce(state, {"type": "equals"})
         else:  # pragma: no cover - guards the test helper itself
@@ -200,7 +237,7 @@ def test_operations_panel_exists_with_group_semantics(client: TestClient) -> Non
 
 
 def test_operations_panel_contains_plus_then_equals(client: TestClient) -> None:
-    """AC1: exactly two keys — `+` then `=` — each non-submitting and labelled."""
+    """AC1: three keys — `+`, `-`, `=` — each non-submitting and labelled."""
     panel = OPERATIONS_PATTERN.search(client.get("/").text)
     assert panel is not None, "operations region not found"
     inner = panel.group(1)
@@ -209,14 +246,17 @@ def test_operations_panel_contains_plus_then_equals(client: TestClient) -> None:
     assert labels == EXPECTED_OPERATION_ORDER
 
     tags = BUTTON_TAG_PATTERN.findall(inner)
-    assert len(tags) == 2
+    assert len(tags) == BUTTON_COUNT
     for tag in tags:
         assert re.search(r'type="button"', tag), f"missing type=button: {tag}"
 
     assert re.search(r'data-operation="add"', tags[0])
     assert re.search(r'aria-label="Plus"', tags[0])
-    assert re.search(r'data-action="equals"', tags[1])
-    assert re.search(r'aria-label="Equals"', tags[1])
+    # CALC-7: the minus key sits between `+` and `=`.
+    assert re.search(r'data-operation="subtract"', tags[1])
+    assert re.search(r'aria-label="Minus"', tags[1])
+    assert re.search(r'data-action="equals"', tags[2])
+    assert re.search(r'aria-label="Equals"', tags[2])
 
     assert "<input" not in inner.lower()
     assert "onclick" not in inner.lower()
@@ -263,7 +303,7 @@ def test_operation_keys_reuse_the_key_sizing_class(client: TestClient) -> None:
 
 
 def test_operations_panel_is_styled_without_remote_assets() -> None:
-    """R6: two-column grid using design tokens, offline-safe stylesheet."""
+    """R6: one column per key using design tokens, offline-safe stylesheet."""
     block = re.search(
         r"\.calculator-operations\s*\{(.*?)\}", STYLESHEET, re.DOTALL | re.IGNORECASE
     )
@@ -271,7 +311,8 @@ def test_operations_panel_is_styled_without_remote_assets() -> None:
 
     declarations = block.group(1)
     assert re.search(r"display:\s*grid", declarations, re.IGNORECASE)
-    assert re.search(r"grid-template-columns:\s*repeat\(\s*2\s*,", declarations)
+    # CALC-7: the panel grew from two to three keys, so the grid grew a column.
+    assert re.search(r"grid-template-columns:\s*repeat\(\s*3\s*,", declarations)
     assert re.search(r"gap:\s*var\(--space-unit\)", declarations)
 
     assert ".calculator-key--operation" in STYLESHEET
@@ -358,6 +399,17 @@ def test_operator_arms_the_second_operand() -> None:
     assert state["currentEntry"] == "125"
 
 
+def test_minus_key_arms_a_subtraction() -> None:
+    """CALC-7 R2: `-` selects subtraction and awaits the second operand."""
+    state = press("10-")
+
+    assert state["firstOperand"] == "10"
+    assert state["pendingOperation"] == "subtract"
+    assert state["awaitingOperand"] is True
+    assert state["hasResult"] is False
+    assert state["currentEntry"] == "10"
+
+
 def test_digit_after_result_starts_a_new_number() -> None:
     """AC6: after `=` the next digit starts fresh."""
     state = press("2+3=7")
@@ -372,6 +424,14 @@ def test_new_calculation_can_follow_a_result() -> None:
     state = press("2+3=10+5=")
 
     assert state["currentEntry"] == "15"
+    assert state["hasResult"] is True
+
+
+def test_new_calculation_can_follow_a_signed_result() -> None:
+    """CALC-7 O1: a signed result is a legal starting value for the next sum."""
+    state = press("3-10=+3=")
+
+    assert state["currentEntry"] == "-4"
     assert state["hasResult"] is True
 
 
@@ -432,7 +492,7 @@ def test_reduce_does_not_mutate_the_input_state() -> None:
         {"type": "digit", "digit": "x"},
         {"type": "digit", "digit": "12"},
         {"type": "digit", "digit": None},
-        {"type": "operation", "operation": "subtract"},
+        {"type": "operation", "operation": "multiply"},
         {"type": "operation"},
         None,
         "equals",
@@ -452,6 +512,9 @@ def test_reduce_ignores_malformed_input(action: object) -> None:
         {"currentEntry": "abc"},
         {"currentEntry": ""},
         {"currentEntry": None},
+        {"currentEntry": "-"},
+        {"currentEntry": "7-"},
+        {"currentEntry": "1.5"},
     ],
 )
 def test_reduce_rejects_corrupt_state(broken: dict) -> None:
@@ -490,10 +553,29 @@ def test_engine_number_pattern_anchor_is_load_bearing() -> None:
     assert unanchored.match("2 0") is not None
 
 
+def test_signed_pattern_is_anchored_and_excludes_junk() -> None:
+    """CALC-7: the value guard's pattern is anchored on both ends."""
+    assert SIGNED.match("-7") is not None
+    assert SIGNED.match("7") is not None
+    assert SIGNED.match("") is None
+    assert SIGNED.match("-") is None
+    assert SIGNED.match("7-") is None
+    assert SIGNED.match("1.5") is None
+    assert SIGNED.match("- 7") is None
+
+
 @pytest.mark.parametrize(("left", "right"), [(None, None), ("", "x"), ("3", None)])
 def test_sum_strings_treats_invalid_operands_as_zero(left: object, right: object) -> None:
     """R3: invalid operand text falls back to 0 rather than throwing."""
     assert sum_strings(left, right) == str(parse_digits(left) + parse_digits(right))
+
+
+def test_difference_strings_is_exact_and_signed() -> None:
+    """CALC-7: exact integer difference, signed when the subtrahend is larger."""
+    assert difference_strings("10", "3") == "7"
+    assert difference_strings("3", "10") == "-7"
+    assert difference_strings("9007199254740994", "1") == "9007199254740993"
+    assert difference_strings("0", "1000") == "-1000"
 
 
 # --------------------------------------------------------------------------
@@ -511,6 +593,9 @@ def test_engine_is_a_separate_ui_free_module(client: TestClient) -> None:
     assert re.search(r"function\s+reduce\s*\(", ENGINE)
     assert re.search(r"function\s+createInitialState\s*\(", ENGINE)
     assert re.search(r"function\s+sumStrings\s*\(", ENGINE)
+    # CALC-7: the subtraction helper is part of the same pure engine.
+    assert re.search(r"function\s+differenceStrings\s*\(", ENGINE)
+    assert re.search(r'var\s+SUBTRACTION\s*=\s*"subtract"', ENGINE)
 
     # The engine must not touch the DOM or build markup.
     for dom_api in ("document", "querySelector", "textContent", "innerHTML", "<button"):
@@ -576,7 +661,12 @@ def test_engine_selectors_exist_in_the_template() -> None:
         "calculator-status",
     ):
         assert f'id="{element_id}"' in TEMPLATE
-    for attribute in ('data-operation="add"', 'data-action="equals"', 'data-digit="'):
+    for attribute in (
+        'data-operation="add"',
+        'data-operation="subtract"',
+        'data-action="equals"',
+        'data-digit="',
+    ):
         assert attribute in TEMPLATE, f"{attribute} is not rendered"
 
 
@@ -585,7 +675,8 @@ def test_status_echo_after_completed_calculation(client: TestClient) -> None:
 
     ``app.js`` builds the echo from the pre-equals operands. It must describe
     the calculation that actually happened, including ``+`` followed directly by
-    ``=``, where only one operand was entered.
+    ``=``, where only one operand was entered, and CALC-7 R6 requires the echo
+    to use the symbol of the operator that was actually pending.
     """
     served = client.get("/static/js/app.js").text
 
@@ -594,3 +685,5 @@ def test_status_echo_after_completed_calculation(client: TestClient) -> None:
     assert "awaitingOperand" in served, (
         "the echo ignores awaitingOperand, so `5 + =` would read `5 + 5 = 5`"
     )
+    assert "OPERATION_SYMBOLS" in served, "the echo hardcodes the operator symbol"
+    assert re.search(r'subtract:\s*"-"', served), "no minus symbol for subtraction"

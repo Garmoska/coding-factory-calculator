@@ -1,4 +1,4 @@
-"""CALC-6 — status-line echo copy after a completed calculation.
+"""CALC-6/CALC-7 — status-line echo copy after a completed calculation.
 
 ``#calculator-status`` is only an echo; the display is the authoritative place a
 result appears (spec R4.1). The echo is still user-visible, so it must describe
@@ -9,6 +9,10 @@ defines the *display* result exactly (``5``, ``hasResult=true``) and open
 question O2 documents it as the deterministic no-op. Because only one operand
 was entered, echoing ``5 + 5 = 5`` would read as a wrong sum, so ``app.js``
 echoes the single operand instead (``5 = 5``).
+
+CALC-7 (R6) makes the echo operator-aware: the symbol is taken from the
+operation that was pending, so a subtraction reads ``10 - 3 = 7`` instead of
+``10 + 3 = 7``.
 """
 
 from __future__ import annotations
@@ -22,12 +26,15 @@ SCRIPT = (
     Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "app.js"
 ).read_text(encoding="utf-8")
 
+OPERATION_SYMBOLS = {"add": "+", "subtract": "-"}
+
 
 def _echo(before: dict, result: str) -> str:
     """Reproduce app.js's ``describeResult`` for a completed calculation."""
     if before["awaitingOperand"]:
         return f"{before['firstOperand']} = {before['firstOperand']}"
-    return f"{before['firstOperand']} + {before['currentEntry']} = {result}"
+    symbol = OPERATION_SYMBOLS.get(before.get("pendingOperation"), "+")
+    return f"{before['firstOperand']} {symbol} {before['currentEntry']} = {result}"
 
 
 @pytest.mark.parametrize(
@@ -35,18 +42,64 @@ def _echo(before: dict, result: str) -> str:
     [
         # Normal completion: first operand + second operand = sum.
         (
-            {"firstOperand": "125", "currentEntry": "75", "awaitingOperand": False},
+            {
+                "firstOperand": "125",
+                "currentEntry": "75",
+                "pendingOperation": "add",
+                "awaitingOperand": False,
+            },
             "200",
             "125 + 75 = 200",
         ),
         (
-            {"firstOperand": "12", "currentEntry": "34", "awaitingOperand": False},
+            {
+                "firstOperand": "12",
+                "currentEntry": "34",
+                "pendingOperation": "add",
+                "awaitingOperand": False,
+            },
             "46",
             "12 + 34 = 46",
         ),
+        # CALC-7: the same echo with the subtraction symbol.
+        (
+            {
+                "firstOperand": "10",
+                "currentEntry": "3",
+                "pendingOperation": "subtract",
+                "awaitingOperand": False,
+            },
+            "7",
+            "10 - 3 = 7",
+        ),
+        (
+            {
+                "firstOperand": "3",
+                "currentEntry": "10",
+                "pendingOperation": "subtract",
+                "awaitingOperand": False,
+            },
+            "-7",
+            "3 - 10 = -7",
+        ),
         # Equals straight after the operator: only one operand was entered.
         (
-            {"firstOperand": "5", "currentEntry": "5", "awaitingOperand": True},
+            {
+                "firstOperand": "5",
+                "currentEntry": "5",
+                "pendingOperation": "add",
+                "awaitingOperand": True,
+            },
+            "5",
+            "5 = 5",
+        ),
+        (
+            {
+                "firstOperand": "5",
+                "currentEntry": "5",
+                "pendingOperation": "subtract",
+                "awaitingOperand": True,
+            },
             "5",
             "5 = 5",
         ),
@@ -60,12 +113,31 @@ def test_status_echo_shape(before: dict, result: str, expected: str) -> None:
 def test_equals_after_operator_echo_states_one_operand() -> None:
     """``5 + =`` must not echo ``5 + 5 = 5`` (it would read as a wrong sum)."""
     echo = _echo(
-        {"firstOperand": "5", "currentEntry": "5", "awaitingOperand": True}, "5"
+        {
+            "firstOperand": "5",
+            "currentEntry": "5",
+            "pendingOperation": "add",
+            "awaitingOperand": True,
+        },
+        "5",
     )
 
     assert echo == "5 = 5"
     assert echo != "5 + 5 = 5"
     assert echo.split(" = ")[-1] == "5", "the echoed result must match the display"
+
+
+def test_subtraction_echo_uses_the_minus_symbol() -> None:
+    """CALC-7 R6: a subtraction must not be echoed with the addition symbol."""
+    before = {
+        "firstOperand": "10",
+        "currentEntry": "3",
+        "pendingOperation": "subtract",
+        "awaitingOperand": False,
+    }
+
+    assert _echo(before, "7") == "10 - 3 = 7"
+    assert " + " not in _echo(before, "7")
 
 
 def test_app_echo_consults_the_operand_state() -> None:
@@ -74,3 +146,24 @@ def test_app_echo_consults_the_operand_state() -> None:
     assert "awaitingOperand" in SCRIPT
     assert 'before.firstOperand + " = " + before.firstOperand' in SCRIPT
     assert re.search(r"renderStatus\(", SCRIPT)
+
+
+def test_app_echo_maps_operations_to_their_symbols() -> None:
+    """CALC-7 R6: the echo builder reads its symbol from the pending operation."""
+    body = SCRIPT.split("function describeResult(", 1)[1].split("\n  }", 1)[0]
+
+    assert "OPERATION_SYMBOLS" in body, "describeResult hardcodes the operator symbol"
+    assert "before.pendingOperation" in body, (
+        "describeResult ignores which operation was pending"
+    )
+    symbol_map = re.search(r"var\s+OPERATION_SYMBOLS\s*=\s*\{(.*?)\};", SCRIPT, re.DOTALL)
+    assert symbol_map is not None, "no operation-symbol table in app.js"
+    assert re.search(r'add:\s*"\+"', symbol_map.group(1))
+    assert re.search(r'subtract:\s*"-"', symbol_map.group(1))
+
+
+def test_equals_handler_passes_the_pending_operation_to_the_echo() -> None:
+    """CALC-7: the echo snapshot must carry the operation that was pending."""
+    body = SCRIPT.split("function onOperationsClick(", 1)[1].split("\n  }", 1)[0]
+
+    assert "pendingOperation: before.pendingOperation" in body

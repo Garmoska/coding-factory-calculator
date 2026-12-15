@@ -1,4 +1,4 @@
-"""CALC-6 — UI wiring regression tests for the addition workflow.
+"""CALC-6/CALC-7 — UI wiring regression tests for the arithmetic workflows.
 
 The rest of the suite exercises the arithmetic engine through a Python mirror
 of ``app/static/js/calculator-engine.js``. This module covers the *other* half
@@ -7,14 +7,15 @@ presses into engine actions and engine state into the display value.
 
 No JavaScript runtime exists in this project, so the wiring is checked
 statically (structure/delegation/served-asset integrity) and by replaying the
-specification's primary user-facing sequence through a small harness that
+specification's primary user-facing sequences through a small harness that
 models exactly the contract ``app.js`` relies on:
 
     state = engine.reduce(state, {type: "operation", operation: key.dataset.operation})
 
 Any divergence between the selectors ``app.js`` uses and the markup shipped by
-``app/templates/index.html`` would silently break the addition workflow without
-failing an arithmetic test, so both sides are cross-checked here.
+``app/templates/index.html`` would silently break the workflow without failing
+an arithmetic test, so both sides are cross-checked here. CALC-7 adds the minus
+key (`-` / ``data-operation="subtract"``) to the same contract.
 """
 
 from __future__ import annotations
@@ -36,6 +37,10 @@ BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE | re
 BUTTON_TAG_PATTERN = re.compile(r"<button\b[^>]*>", re.IGNORECASE)
 SCRIPT_TAG_PATTERN = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
 
+NUMBER = re.compile(r"^[0-9]+$")
+SIGNED = re.compile(r"^-?[0-9]+$")
+KEY_OPERATIONS = {"+": "add", "-": "subtract", "=": "equals"}
+
 
 # --------------------------------------------------------------------------
 # Engine mirror (same rules as app/static/js/calculator-engine.js)
@@ -50,13 +55,24 @@ def _initial() -> dict:
     }
 
 
-def _sum(left: object, right: object) -> str:
-    def parse(text: object) -> int:
-        if not isinstance(text, str) or not re.match(r"^[0-9]+$", text):
-            return 0
-        return int(text)
+def _parse(text: object) -> int:
+    if not isinstance(text, str) or not SIGNED.match(text):
+        return 0
+    return int(text)
 
-    return str(parse(left) + parse(right))
+
+def _sum(left: object, right: object) -> str:
+    return str(_parse(left) + _parse(right))
+
+
+def _difference(left: object, right: object) -> str:
+    return str(_parse(left) - _parse(right))
+
+
+def _calculate(operation: str, left: object, right: object) -> str:
+    if operation == "subtract":
+        return _difference(left, right)
+    return _sum(left, right)
 
 
 def _reduce(state: dict, action: dict) -> dict:
@@ -77,20 +93,27 @@ def _reduce(state: dict, action: dict) -> dict:
         }
 
     if kind == "operation":
-        assert action["operation"] == "add"
+        operation = action["operation"]
+        assert operation in {"add", "subtract"}, operation
         if state["pendingOperation"]:
-            total = _sum(state["firstOperand"], state["currentEntry"])
+            combined = (
+                state["firstOperand"]
+                if state["awaitingOperand"]
+                else _calculate(
+                    state["pendingOperation"], state["firstOperand"], state["currentEntry"]
+                )
+            )
             return {
-                "firstOperand": total,
-                "currentEntry": total,
-                "pendingOperation": "add",
+                "firstOperand": combined,
+                "currentEntry": combined,
+                "pendingOperation": operation,
                 "awaitingOperand": True,
                 "hasResult": False,
             }
         return {
             "firstOperand": state["currentEntry"],
             "currentEntry": state["currentEntry"],
-            "pendingOperation": "add",
+            "pendingOperation": operation,
             "awaitingOperand": True,
             "hasResult": False,
         }
@@ -101,7 +124,9 @@ def _reduce(state: dict, action: dict) -> dict:
         total = (
             state["firstOperand"]
             if state["awaitingOperand"]
-            else _sum(state["firstOperand"], state["currentEntry"])
+            else _calculate(
+                state["pendingOperation"], state["firstOperand"], state["currentEntry"]
+            )
         )
         return {
             "firstOperand": None,
@@ -120,6 +145,8 @@ def _click(state: dict, label: str) -> dict:
         return _reduce(state, {"type": "digit", "digit": label})
     if label == "+":
         return _reduce(state, {"type": "operation", "operation": "add"})
+    if label == "-":
+        return _reduce(state, {"type": "operation", "operation": "subtract"})
     if label == "=":
         return _reduce(state, {"type": "equals"})
     raise AssertionError(f"unexpected key label: {label!r}")
@@ -152,11 +179,12 @@ def _key_labels(html: str) -> dict[str, str]:
 
 
 def test_every_rendered_key_is_dispatchable_by_app_js(client: TestClient) -> None:
-    """A key without a data attribute is a dead button in the addition flow."""
+    """A key without a data attribute is a dead button in the calculation flow."""
     mapping = _key_labels(client.get("/").text)
 
-    assert set(mapping) == {str(d) for d in range(10)} | {"+", "="}
+    assert set(mapping) == {str(d) for d in range(10)} | {"+", "-", "="}
     assert mapping["+"] == "operation:add"
+    assert mapping["-"] == "operation:subtract"
     assert mapping["="] == "action:equals"
     for digit in "0123456789":
         assert mapping[digit] == f"digit:{digit}"
@@ -241,6 +269,19 @@ def test_ticket_example_through_the_view_contract(client: TestClient) -> None:
     assert state["hasResult"] is True
 
 
+def test_subtraction_example_through_the_view_contract(client: TestClient) -> None:
+    """CALC-7 AC2: 10 - 3 = 7, as a user would click it."""
+    mapping = _key_labels(client.get("/").text)
+    state = _initial()
+
+    for label in "10-3=":
+        assert label in mapping, f"key {label!r} is not on the page"
+        state = _click(state, label)
+
+    assert state["currentEntry"] == "7"
+    assert state["hasResult"] is True
+
+
 @pytest.mark.parametrize(
     ("sequence", "expected"),
     [
@@ -257,6 +298,16 @@ def test_ticket_example_through_the_view_contract(client: TestClient) -> None:
         ("5+=", "5"),
         ("=", "0"),
         ("9007199254740993+1=", "9007199254740994"),
+        # CALC-7 — subtraction, including a negative result, a chained mixed
+        # sequence and exact large integers.
+        ("10-3=", "7"),
+        ("3-10=", "-7"),
+        ("5-5=", "0"),
+        ("5-=", "5"),
+        ("5+3-2=", "6"),
+        ("100-25-25=", "50"),
+        ("9007199254740994-1=", "9007199254740993"),
+        ("3-10=+7=", "0"),
     ],
 )
 def test_display_value_after_each_sequence(
@@ -284,6 +335,22 @@ def test_digit_after_equals_clears_the_result_flag(client: TestClient) -> None:
     assert state["currentEntry"] == "5"
 
 
+def test_digit_after_negative_result_starts_an_unsigned_entry(client: TestClient) -> None:
+    """CALC-7: operands stay unsigned, so a digit after `-7` starts fresh."""
+    available = set(_key_labels(client.get("/").text))
+    assert set("3-10=2") <= available
+
+    state = _click_all(_initial(), "3-10=")
+    assert state["currentEntry"] == "-7"
+
+    state = _click(state, "2")
+    assert state["currentEntry"] == "2"
+    assert state["hasResult"] is False
+
+    state = _click_all(state, "-5=")
+    assert state["currentEntry"] == "-3"
+
+
 def test_incomplete_operation_never_raises(client: TestClient) -> None:
     """AC8: every prefix of a calculation is a legal, error-free state."""
     mapping = set(_key_labels(client.get("/").text))
@@ -293,7 +360,20 @@ def test_incomplete_operation_never_raises(client: TestClient) -> None:
     for label in sequence:
         assert label in mapping
         state = _click(state, label)
-        assert re.match(r"^[0-9]+$", state["currentEntry"]), (
+        assert NUMBER.match(state["currentEntry"]), (
+            f"display not an integer after {label!r}: {state['currentEntry']!r}"
+        )
+
+
+def test_incomplete_subtraction_never_raises(client: TestClient) -> None:
+    """CALC-7 AC8: every prefix of a subtraction is a legal signed integer."""
+    mapping = set(_key_labels(client.get("/").text))
+
+    state = _initial()
+    for label in "3-10=":
+        assert label in mapping
+        state = _click(state, label)
+        assert SIGNED.match(state["currentEntry"]), (
             f"display not an integer after {label!r}: {state['currentEntry']!r}"
         )
 
@@ -310,7 +390,7 @@ def test_no_alert_or_unhandled_error_path_in_the_view_layer() -> None:
 # Preserved CALC-5 behaviour (regression)
 # --------------------------------------------------------------------------
 def test_calculator_ready_event_still_contract_compatible() -> None:
-    """R4.4: the existing event contract survives the CALC-6 change."""
+    """R4.4: the existing event contract survives the CALC-6/CALC-7 changes."""
     assert '"calculator:ready"' in SCRIPT
     assert re.search(r'dataset\.ready\s*=\s*"true"', SCRIPT)
     assert re.search(r"detail:\s*\{\s*elements:\s*elements\s*\}", SCRIPT)
