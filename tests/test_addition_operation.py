@@ -62,11 +62,11 @@ BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE | re
 BUTTON_TAG_PATTERN = re.compile(r"<button\b[^>]*>", re.IGNORECASE)
 
 EXPECTED_DIGIT_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
-# CALC-6 added the operations panel ("+", "="); CALC-7 inserts the minus key
-# between them so the operators read `+ -` before `=`.
-EXPECTED_OPERATION_ORDER = ["+", "-", "="]
-OPERATION_KEYS = {"add": "+", "subtract": "-"}
-BUTTON_COUNT = 3
+# CALC-6 added the operations panel ("+", "="); CALC-7 inserted the minus key
+# and CALC-8 the multiplication key, so the operators read `+ - ×` before `=`.
+EXPECTED_OPERATION_ORDER = ["+", "-", "×", "="]
+OPERATION_KEYS = {"add": "+", "subtract": "-", "multiply": "×"}
+BUTTON_COUNT = 4
 
 
 # --------------------------------------------------------------------------
@@ -89,10 +89,17 @@ def difference_strings(left: object, right: object) -> str:
     return str(parse_digits(left) - parse_digits(right))
 
 
+def multiply_strings(left: object, right: object) -> str:
+    """Mirror of ``multiplyStrings`` — exact integer product."""
+    return str(parse_digits(left) * parse_digits(right))
+
+
 def calculate(operation: object, left: object, right: object) -> str:
     """Mirror of ``calculate`` — dispatch on the pending operation key."""
     if operation == "subtract":
         return difference_strings(left, right)
+    if operation == "multiply":
+        return multiply_strings(left, right)
     return sum_strings(left, right)
 
 
@@ -213,6 +220,8 @@ def press(sequence: str) -> dict:
             state = reduce(state, {"type": "operation", "operation": "add"})
         elif character == "-":
             state = reduce(state, {"type": "operation", "operation": "subtract"})
+        elif character == "×":
+            state = reduce(state, {"type": "operation", "operation": "multiply"})
         elif character == "=":
             state = reduce(state, {"type": "equals"})
         else:  # pragma: no cover - guards the test helper itself
@@ -237,7 +246,7 @@ def test_operations_panel_exists_with_group_semantics(client: TestClient) -> Non
 
 
 def test_operations_panel_contains_plus_then_equals(client: TestClient) -> None:
-    """AC1: three keys — `+`, `-`, `=` — each non-submitting and labelled."""
+    """AC1: four keys — `+`, `-`, `×`, `=` — each non-submitting and labelled."""
     panel = OPERATIONS_PATTERN.search(client.get("/").text)
     assert panel is not None, "operations region not found"
     inner = panel.group(1)
@@ -252,11 +261,13 @@ def test_operations_panel_contains_plus_then_equals(client: TestClient) -> None:
 
     assert re.search(r'data-operation="add"', tags[0])
     assert re.search(r'aria-label="Plus"', tags[0])
-    # CALC-7: the minus key sits between `+` and `=`.
+    # CALC-7: the minus key follows `+`; CALC-8 adds `×` before `=`.
     assert re.search(r'data-operation="subtract"', tags[1])
     assert re.search(r'aria-label="Minus"', tags[1])
-    assert re.search(r'data-action="equals"', tags[2])
-    assert re.search(r'aria-label="Equals"', tags[2])
+    assert re.search(r'data-operation="multiply"', tags[2])
+    assert re.search(r'aria-label="Multiply"', tags[2])
+    assert re.search(r'data-action="equals"', tags[3])
+    assert re.search(r'aria-label="Equals"', tags[3])
 
     assert "<input" not in inner.lower()
     assert "onclick" not in inner.lower()
@@ -311,8 +322,8 @@ def test_operations_panel_is_styled_without_remote_assets() -> None:
 
     declarations = block.group(1)
     assert re.search(r"display:\s*grid", declarations, re.IGNORECASE)
-    # CALC-7: the panel grew from two to three keys, so the grid grew a column.
-    assert re.search(r"grid-template-columns:\s*repeat\(\s*3\s*,", declarations)
+    # The panel grew to four keys (+, -, ×, =), so the grid has four columns.
+    assert re.search(r"grid-template-columns:\s*repeat\(\s*4\s*,", declarations)
     assert re.search(r"gap:\s*var\(--space-unit\)", declarations)
 
     assert ".calculator-key--operation" in STYLESHEET
@@ -492,7 +503,7 @@ def test_reduce_does_not_mutate_the_input_state() -> None:
         {"type": "digit", "digit": "x"},
         {"type": "digit", "digit": "12"},
         {"type": "digit", "digit": None},
-        {"type": "operation", "operation": "multiply"},
+        {"type": "operation", "operation": "divide"},
         {"type": "operation"},
         None,
         "equals",
@@ -596,6 +607,8 @@ def test_engine_is_a_separate_ui_free_module(client: TestClient) -> None:
     # CALC-7: the subtraction helper is part of the same pure engine.
     assert re.search(r"function\s+differenceStrings\s*\(", ENGINE)
     assert re.search(r'var\s+SUBTRACTION\s*=\s*"subtract"', ENGINE)
+    assert re.search(r"function\s+multiplyStrings\s*\(", ENGINE)
+    assert re.search(r'var\s+MULTIPLICATION\s*=\s*"multiply"', ENGINE)
 
     # The engine must not touch the DOM or build markup.
     for dom_api in ("document", "querySelector", "textContent", "innerHTML", "<button"):
@@ -664,6 +677,7 @@ def test_engine_selectors_exist_in_the_template() -> None:
     for attribute in (
         'data-operation="add"',
         'data-operation="subtract"',
+        'data-operation="multiply"',
         'data-action="equals"',
         'data-digit="',
     ):

@@ -59,7 +59,7 @@ OPERATIONS_PATTERN = re.compile(
 BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE | re.DOTALL)
 BUTTON_TAG_PATTERN = re.compile(r"<button\b[^>]*>", re.IGNORECASE)
 
-EXPECTED_OPERATION_ORDER = ["+", "-", "="]
+EXPECTED_OPERATION_ORDER = ["+", "-", "×", "="]
 OPERATION_KEYS = {"add": "+", "subtract": "-"}
 FORBIDDEN_HELPERS = ("parseInt", "parseFloat", "Number(", "toFixed")
 
@@ -254,13 +254,13 @@ def test_minus_key_sits_between_plus_and_equals(client: TestClient) -> None:
 
 
 def test_operations_panel_has_one_column_per_key() -> None:
-    """R1: the panel grid grew from two to three columns."""
+    """R1: the panel grid grew to one column per key (four after CALC-8)."""
     block = re.search(
         r"\.calculator-operations\s*\{(.*?)\}", STYLESHEET, re.DOTALL | re.IGNORECASE
     )
     assert block is not None, "no .calculator-operations rule"
-    assert re.search(r"grid-template-columns:\s*repeat\(\s*3\s*,", block.group(1)), (
-        "the three-key panel needs three columns"
+    assert re.search(r"grid-template-columns:\s*repeat\(\s*4\s*,", block.group(1)), (
+        "the four-key panel needs four columns"
     )
     assert ".calculator-key--operation" in STYLESHEET
 
@@ -667,7 +667,7 @@ def test_status_echo_for_subtraction_uses_the_minus_symbol() -> None:
 
     assert symbol_map is not None, "no operation-symbol table in app.js"
     symbols = dict(re.findall(r"(\w+):\s*\"([^\"]*)\"", symbol_map.group(1)))
-    assert symbols == {"add": "+", "subtract": "-"}
+    assert symbols == {"add": "+", "subtract": "-", "multiply": "×"}
     assert "before.pendingOperation" in body, (
         "describeResult must read the operation that was pending"
     )

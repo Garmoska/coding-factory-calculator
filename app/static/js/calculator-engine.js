@@ -11,9 +11,10 @@
 (function (global) {
   "use strict";
 
-  /** Arithmetic operations the panel can select today. */
+  /** Arithmetic operations the panel can select. */
   var ADDITION = "add";
   var SUBTRACTION = "subtract";
+  var MULTIPLICATION = "multiply";
 
   // Both patterns are fully anchored: the trailing `$` is what rejects the
   // empty string, so corrupt state is refused by `reduce` and `digitsToBigInt`
@@ -74,16 +75,34 @@
   }
 
   /**
-   * Apply the pending operation to the entered operands.
+   * Multiply two decimal digit strings.
    *
-   * @param {string} operation Pending operation key ("add" or "subtract").
-   * @param {string} left First operand text.
-   * @param {string} right Second operand text.
-   * @returns {string} The exact result text.
+   * @param {string} left Left operand text.
+   * @param {string} right Right operand text.
+   * @returns {string} The exact product as decimal digits.
+   */
+  function multiplyStrings(left, right) {
+    return String(digitsToBigInt(left) * digitsToBigInt(right));
+  }
+
+  /**
+   * Apply one arithmetic operation to two operand texts.
+   *
+   * Unknown operation names fall back to addition, the first operation the
+   * calculator supported, so a corrupt `pendingOperation` never throws.
+   *
+   * @param {string} operation Operation name ("add", "subtract" or "multiply").
+   * @param {string} left Left operand text.
+   * @param {string} right Right operand text.
+   * @returns {string} The exact result as decimal digits.
    */
   function calculate(operation, left, right) {
     if (operation === SUBTRACTION) {
       return differenceStrings(left, right);
+    }
+
+    if (operation === MULTIPLICATION) {
+      return multiplyStrings(left, right);
     }
 
     return sumStrings(left, right);
@@ -165,12 +184,17 @@
   }
 
   /**
-   * Apply one operator press, accumulating left-to-right when an operator is
-   * already pending (5 + 3 - 2 = 6). The newly pressed operator becomes the
-   * pending one.
+   * Apply one operator press.
+   *
+   * When an operator is already pending the calculation is accumulated
+   * left-to-right with that *pending* operator, then the newly pressed
+   * operator takes over for the next operand: `5 + 3 + 2 = 10`,
+   * `5 + 3 - 2 = 6` and `5 + 3 × 2 = 16` (the pending operation is applied
+   * when the next operator is pressed, matching the Windows Calculator's
+   * immediate-execution model).
    *
    * @param {object} state Current state.
-   * @param {string} operation The operation key that was pressed.
+   * @param {string} operation Operation name pressed ("add", "subtract" or "multiply").
    * @returns {object} The next state.
    */
   function applyOperation(state, operation) {
@@ -213,7 +237,11 @@
       return state.firstOperand;
     }
 
-    return calculate(state.pendingOperation, state.firstOperand, state.currentEntry);
+    return calculate(
+      state.pendingOperation,
+      state.firstOperand,
+      state.currentEntry
+    );
   }
 
   /**
@@ -242,8 +270,8 @@
   /**
    * Apply one UI action, returning the next state without mutating the input.
    *
-   * Malformed input (unknown type, missing/invalid digit, corrupt state) never
-   * throws and leaves the state unchanged.
+   * Malformed input (unknown type, missing/invalid digit, unknown operation,
+   * corrupt state) never throws and leaves the state unchanged.
    *
    * @param {object} state Current state.
    * @param {{type: string, digit: (string|undefined),
@@ -275,7 +303,9 @@
 
     if (
       input.type === "operation" &&
-      (input.operation === ADDITION || input.operation === SUBTRACTION)
+      (input.operation === ADDITION ||
+        input.operation === SUBTRACTION ||
+        input.operation === MULTIPLICATION)
     ) {
       return applyOperation(state, input.operation);
     }
@@ -290,10 +320,12 @@
   global.CalculatorEngine = {
     ADDITION: ADDITION,
     SUBTRACTION: SUBTRACTION,
+    MULTIPLICATION: MULTIPLICATION,
     appendDigit: appendDigit,
     digitsToBigInt: digitsToBigInt,
     sumStrings: sumStrings,
     differenceStrings: differenceStrings,
+    multiplyStrings: multiplyStrings,
     createInitialState: createInitialState,
     reduce: reduce
   };

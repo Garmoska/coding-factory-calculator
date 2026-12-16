@@ -211,7 +211,7 @@ function replay(sequence) {
 const typed = replay("10");
 const probes = {
   unknownOperationIdentical:
-    engine.reduce(typed, { type: "operation", operation: "multiply" }) === typed,
+    engine.reduce(typed, { type: "operation", operation: "divide" }) === typed,
   emptyOperationIdentical:
     engine.reduce(typed, { type: "operation", operation: "" }) === typed,
   nullOperationIdentical:
@@ -467,7 +467,7 @@ def test_scenario_2_minus_button_is_present_in_the_served_page(ui: dict) -> None
 
 def test_scenario_2_minus_button_is_a_sibling_of_the_equals_key(ui: dict) -> None:
     """AC1: the operations panel holds both operators, in a stable order."""
-    assert ui["operationOrder"] == ["add", "subtract"]
+    assert ui["operationOrder"] == ["add", "subtract", "multiply"]
 
 
 # ---------------------------------------------------------------------------

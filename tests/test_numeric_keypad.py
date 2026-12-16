@@ -6,7 +6,8 @@ mirrored here. These tests read the real files from disk and the real rendered
 page, and check:
 
 * the rendered page carries exactly ten digit buttons in the documented grid
-  order, plus the operation keys in their own panel (``+``, ``-`` and ``=``);
+  order, plus the operation keys in their own panel (``+``, ``-``, ``×`` and
+  ``=``);
 * ``app.js`` defines the digit-append rule and wires it to the keypad;
 * the mirrored reference implementation satisfies the specification's digit
   table (leading-zero replacement, accumulation, integers only).
@@ -35,9 +36,9 @@ ENGINE = (REPO_ROOT / "app" / "static" / "js" / "calculator-engine.js").read_tex
 )
 
 EXPECTED_DIGIT_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
-# CALC-6 added the operations panel ("+", "="); CALC-7 adds the minus key, which
-# sits between them so the operators read `+ -` before `=`.
-EXPECTED_OPERATION_ORDER = ["+", "-", "="]
+# CALC-6 added the operations panel ("+", "="); CALC-7 added the minus key and
+# CALC-8 the multiplication key, so the operators read `+ - ×` before `=`.
+EXPECTED_OPERATION_ORDER = ["+", "-", "×", "="]
 INTEGER_PATTERN = re.compile(r"^[0-9]+$")
 DIGIT_PATTERN = re.compile(r"^[0-9]$")
 
@@ -135,9 +136,10 @@ def test_keypad_buttons_share_one_sizing_class(client: TestClient) -> None:
 def test_no_stray_buttons_outside_keypad(client: TestClient) -> None:
     """R1: the page holds the ten digit keys plus the operation keys.
 
-    CALC-6 (R1) added a dedicated operations panel and CALC-7 added the minus
-    key, so the page total is no longer digit-only; it must stay exactly 10
-    digits + 3 operation keys, and the operation keys must live outside
+    CALC-6 (R1) added a dedicated operations panel and CALC-7/CALC-8 added the
+    minus and multiplication keys, so the page total is no longer digit-only; it
+    must stay exactly 10 digits + 4 operation keys, and the operation keys must
+    live outside
     ``#calculator-controls``.
     """
     html = client.get("/").text
@@ -149,7 +151,7 @@ def test_no_stray_buttons_outside_keypad(client: TestClient) -> None:
 
     assert len(keypad_buttons) == 10, f"keypad holds {len(keypad_buttons)} buttons"
     assert operation_buttons == EXPECTED_OPERATION_ORDER
-    assert len(all_buttons) == len(keypad_buttons) + len(operation_buttons) == 13
+    assert len(all_buttons) == len(keypad_buttons) + len(operation_buttons) == 14
 
 
 def test_display_precedes_keypad_and_starts_at_zero(client: TestClient) -> None:

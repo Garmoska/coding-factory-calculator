@@ -25,6 +25,7 @@ tests/
   test_static_assets.py# Static CSS/JS serving tests
   test_addition_operation.py # Addition workflow, operations panel and `=` key
   test_subtraction_operation.py # Subtraction workflow (CALC-7)
+  test_multiplication_operation.py # Multiplication workflow (`×`)
 pytest.ini             # pytest configuration
 requirements.txt       # Pinned runtime and test dependencies
 ```
@@ -77,18 +78,22 @@ Then open <http://127.0.0.1:8000/> in a browser. The page shows a window titled
 ## Using the calculator
 
 - Enter the first number with the numeric keypad.
-- Press `+` (addition) or `-` (subtraction) to select the operation.
+- Press `+` (addition), `-` (subtraction) or `×` (multiplication) to select the operation.
 - Enter the second number — the first digit replaces the previous display value.
-- Press `=` to calculate; the sum or the difference replaces the display value.
-- Pressing a numeric key after a result starts a new number.
+- Press `=` to calculate; the sum, difference or product replaces the display value.
+- Pressing a numeric key after a result starts a new number; pressing an
+  operator after a result continues from the displayed value.
 - `=` with no pending operation leaves the display unchanged; an operator
   immediately followed by `=` keeps the entered operand as the result.
-- Operators chain left to right: `5 + 3 - 2 =` displays `6`.
+- Chained operators evaluate left to right, like the Windows Calculator:
+  `5 + 3 × 2 = 16` and `5 + 3 - 2 = 6` (the pending operation is applied when
+  the next operator is pressed).
 
-Only integer addition and subtraction are implemented so far. Results are exact for
-arbitrarily large integers (BigInt-backed arithmetic, no floating-point rounding).
-A negative difference is shown signed (`3 - 10 = -7`); operands are still entered
-as plain digits.
+Only integer addition, subtraction and multiplication are implemented so far.
+Results are exact for arbitrarily large integers (BigInt-backed arithmetic, no
+floating-point rounding). A negative difference is shown signed
+(`3 - 10 = -7`); operands are still entered as plain digits, and there is no
+decimal-point key yet.
 
 ## Run the tests
 
@@ -103,9 +108,9 @@ their edge cases and the calculator's interaction sequences behave as specified.
 
 ## Current scope
 
-Implemented: the runnable skeleton, the numeric keypad and the addition and
-subtraction operations with an operations panel (`+`, `-`) and an `=` key.
-Multiplication, division, a decimal point, sign toggle, clear/backspace and
+Implemented: the runnable skeleton, the numeric keypad and the addition,
+subtraction and multiplication operations with an operations panel (`+`, `-`,
+`×`) and an `=` key. Division, a decimal point, sign toggle, clear/backspace and
 physical-keyboard input are not implemented yet; the operations panel is reserved
 for those future operators, and the HTML exposes stable ids (`#calculator`,
 `#calculator-display`, `#calculator-controls`, `#calculator-operations`) so later

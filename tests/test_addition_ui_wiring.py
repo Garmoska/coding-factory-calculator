@@ -39,7 +39,7 @@ SCRIPT_TAG_PATTERN = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
 
 NUMBER = re.compile(r"^[0-9]+$")
 SIGNED = re.compile(r"^-?[0-9]+$")
-KEY_OPERATIONS = {"+": "add", "-": "subtract", "=": "equals"}
+KEY_OPERATIONS = {"+": "add", "-": "subtract", "×": "multiply", "=": "equals"}
 
 
 # --------------------------------------------------------------------------
@@ -69,9 +69,15 @@ def _difference(left: object, right: object) -> str:
     return str(_parse(left) - _parse(right))
 
 
+def _product(left: object, right: object) -> str:
+    return str(_parse(left) * _parse(right))
+
+
 def _calculate(operation: str, left: object, right: object) -> str:
     if operation == "subtract":
         return _difference(left, right)
+    if operation == "multiply":
+        return _product(left, right)
     return _sum(left, right)
 
 
@@ -94,7 +100,7 @@ def _reduce(state: dict, action: dict) -> dict:
 
     if kind == "operation":
         operation = action["operation"]
-        assert operation in {"add", "subtract"}, operation
+        assert operation in {"add", "subtract", "multiply"}, operation
         if state["pendingOperation"]:
             combined = (
                 state["firstOperand"]
@@ -147,6 +153,8 @@ def _click(state: dict, label: str) -> dict:
         return _reduce(state, {"type": "operation", "operation": "add"})
     if label == "-":
         return _reduce(state, {"type": "operation", "operation": "subtract"})
+    if label == "×":
+        return _reduce(state, {"type": "operation", "operation": "multiply"})
     if label == "=":
         return _reduce(state, {"type": "equals"})
     raise AssertionError(f"unexpected key label: {label!r}")
@@ -182,9 +190,10 @@ def test_every_rendered_key_is_dispatchable_by_app_js(client: TestClient) -> Non
     """A key without a data attribute is a dead button in the calculation flow."""
     mapping = _key_labels(client.get("/").text)
 
-    assert set(mapping) == {str(d) for d in range(10)} | {"+", "-", "="}
+    assert set(mapping) == {str(d) for d in range(10)} | {"+", "-", "×", "="}
     assert mapping["+"] == "operation:add"
     assert mapping["-"] == "operation:subtract"
+    assert mapping["×"] == "operation:multiply"
     assert mapping["="] == "action:equals"
     for digit in "0123456789":
         assert mapping[digit] == f"digit:{digit}"

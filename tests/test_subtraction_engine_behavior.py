@@ -91,7 +91,7 @@ for (const sequence of sequences) {
 const typed = replay("10");
 const afterSubtract = engine.reduce(typed, { type: "operation", operation: "subtract" });
 const afterAdd = engine.reduce(typed, { type: "operation", operation: "add" });
-const unsupported = ["multiply", "divide", "sub", "Subtract", "SUBTRACT", "subtract ", "", null];
+const unsupported = ["divide", "sub", "Subtract", "SUBTRACT", "subtract ", "", null];
 const unsupportedIdentity = unsupported.every(function (operation) {
   return engine.reduce(typed, { type: "operation", operation: operation }) === typed;
 });

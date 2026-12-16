@@ -165,8 +165,8 @@ def test_describe_result_branches_on_awaiting_operand() -> None:
     )
     # Two-operand branch still echoes both operands.
     assert re.search(r"before\.currentEntry", body), "two-operand echo lost"
-    # CALC-7 R6: the operator symbol comes from the pending operation.
-    assert "OPERATION_SYMBOLS" in body, "describeResult hardcodes the operator symbol"
+    # CALC-7 R6 / CALC-8: the operator symbol comes from the pending operation.
+    assert "operationSymbol(" in body, "describeResult hardcodes the operator symbol"
     assert "before.pendingOperation" in body
 
 

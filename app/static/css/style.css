@@ -151,11 +151,11 @@ body.app-body {
 /* ---------- Operations panel ---------- */
 
 /* Reserved slot for arithmetic operators: one equal column per operator key
-   (`+`, `-`) plus the equals key, so new operators can be added without
+   (`+`, `-`, `×`) plus the equals key, so new operators can be added without
    changing the layout. */
 .calculator-operations {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   grid-auto-rows: 1fr;
   gap: var(--space-unit);
 }
