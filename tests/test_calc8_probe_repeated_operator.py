@@ -76,22 +76,23 @@ def _run(sequences: list[str]) -> list[dict]:
 
 
 def test_repeated_addition_operator_shows_the_inherited_rule() -> None:
-    """CALC-6 behaviour that CALC-8 inherits unchanged."""
+    """CALC-7 guard: a repeated operator re-arms without applying it."""
     state = _run(["5++"])[0]
 
-    # The pending `+` is applied immediately to (5, 5) and `+` re-arms.
-    assert state["firstOperand"] == "10"
-    assert state["currentEntry"] == "10"
+    # The pending `+` is not applied to (5, 5); the first operand is carried
+    # over and `+` re-arms.
+    assert state["firstOperand"] == "5"
+    assert state["currentEntry"] == "5"
     assert state["pendingOperation"] == "add"
     assert state["awaitingOperand"] is True
 
 
 def test_repeated_multiplication_operator_mirrors_the_addition_rule() -> None:
-    """`5 × ×` behaves like `5 + +`: the pending operator is applied now."""
+    """`5 × ×` behaves like `5 + +`: the first operand is carried over."""
     state = _run(["5" + MULTIPLY + MULTIPLY])[0]
 
-    assert state["firstOperand"] == "25"
-    assert state["currentEntry"] == "25"
+    assert state["firstOperand"] == "5"
+    assert state["currentEntry"] == "5"
     assert state["pendingOperation"] == "multiply"
     assert state["awaitingOperand"] is True
 

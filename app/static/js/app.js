@@ -28,8 +28,6 @@
   /** The display value used before the user has entered anything. */
   var INITIAL_DISPLAY = "0";
 
-  var DIGIT_PATTERN = /^[0-9]$/;
-  var NUMBER_PATTERN = /^[0-9]+$/;
 
   /** The status line shown while the user is entering a value. */
   var IDLE_STATUS = "Enter digits, then use the operations keys to calculate.";
@@ -38,9 +36,11 @@
   var AWAITING_OPERAND_STATUS = "Enter the second number, then press =.";
 
   /** The operator symbols echoed back in the status line, by operation name. */
-  var OPERATION_SYMBOLS = {};
-  OPERATION_SYMBOLS[engine.ADDITION] = "+";
-  OPERATION_SYMBOLS[engine.MULTIPLICATION] = "×";
+  var OPERATION_SYMBOLS = {
+    add: "+",
+    subtract: "-",
+    multiply: "×"
+  };
 
   /** Mirror of `CalculatorEngine.appendDigit` (kept in sync by the tests). */
   var appendDigit = engine.appendDigit;
@@ -110,7 +110,15 @@
    * Only the operands the user actually entered are echoed: pressing `=` right
    * after an operator (`5 + =`) leaves `awaitingOperand` set, and echoing the
    * first operand twice would read as a wrong sum (`5 + 5 = 5`). In that case a
-   * single-operand echo (`5 = 5`) is shown instead.
+   * single-operand echo (`5 = 5`) is shown instead. The operator is echoed with
+   * the symbol of the operation that was actually pending, so a subtraction
+   * reads `10 - 3 = 7`.
+   *
+   * The single-operand echo is only meaningful while `firstOperand` still holds
+   * a value: a state that is awaiting an operand without one (for example after
+   * a completed calculation cleared `firstOperand`) must never echo the literal
+   * text `null` into `#calculator-status`. Such a state falls back to the idle
+   * prompt, so the status line stays valid user-visible copy.
    *
    * The operator symbol comes from the pending operation captured before the
    * equals press, so a multiplication result reads `12 × 3 = 36`.
@@ -119,6 +127,14 @@
    * @returns {string} Human-readable echo, e.g. `125 + 75 = 200`.
    */
   function describeResult(before) {
+    if (!before || !before.pendingOperation) {
+      return IDLE_STATUS;
+    }
+
+    if (typeof before.firstOperand !== "string" || before.firstOperand === "") {
+      return IDLE_STATUS;
+    }
+
     if (before.awaitingOperand) {
       return before.firstOperand + " = " + before.firstOperand;
     }
@@ -231,9 +247,11 @@
         elements.status,
         describeResult({
           firstOperand: before.firstOperand,
-          currentEntry: before.currentEntry,
-          pendingOperation: before.pendingOperation,
+          currentEntry: before.awaitingOperand
+            ? before.firstOperand
+            : before.currentEntry,
           awaitingOperand: before.awaitingOperand,
+          pendingOperation: before.pendingOperation,
           result: after.currentEntry
         })
       );

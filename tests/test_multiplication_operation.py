@@ -45,8 +45,8 @@ BUTTON_PATTERN = re.compile(r"<button\b[^>]*>(.*?)</button>", re.IGNORECASE | re
 BUTTON_TAG_PATTERN = re.compile(r"<button\b[^>]*>", re.IGNORECASE)
 
 EXPECTED_DIGIT_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
-# CALC-8 adds the `×` key between `+` and `=`; the keypad itself is unchanged.
-EXPECTED_OPERATION_ORDER = ["+", "×", "="]
+# CALC-8 adds the `×` key; merged with CALC-7 the panel reads `+`, `-`, `×`, `=`.
+EXPECTED_OPERATION_ORDER = ["+", "-", "×", "="]
 
 
 # --------------------------------------------------------------------------
@@ -199,7 +199,7 @@ def press(sequence: str) -> dict:
 # AC1 — the `×` key is visible in the operations panel
 # --------------------------------------------------------------------------
 def test_operations_panel_contains_multiply_key(client: TestClient) -> None:
-    """AC1: the operations panel holds `+`, `×`, `=` in that order."""
+    """AC1: the operations panel holds `+`, `-`, `×`, `=` in that order."""
     panel = OPERATIONS_PATTERN.search(client.get("/").text)
     assert panel is not None, "operations region not found"
     inner = panel.group(1)
@@ -208,16 +208,18 @@ def test_operations_panel_contains_multiply_key(client: TestClient) -> None:
     assert labels == EXPECTED_OPERATION_ORDER
 
     tags = BUTTON_TAG_PATTERN.findall(inner)
-    assert len(tags) == 3
+    assert len(tags) == 4
     for tag in tags:
         assert re.search(r'type="button"', tag), f"missing type=button: {tag}"
 
     assert re.search(r'data-operation="add"', tags[0])
     assert re.search(r'aria-label="Plus"', tags[0])
-    assert re.search(r'data-operation="multiply"', tags[1])
-    assert re.search(r'aria-label="Multiply"', tags[1])
-    assert re.search(r'data-action="equals"', tags[2])
-    assert re.search(r'aria-label="Equals"', tags[2])
+    assert re.search(r'data-operation="subtract"', tags[1])
+    assert re.search(r'aria-label="Minus"', tags[1])
+    assert re.search(r'data-operation="multiply"', tags[2])
+    assert re.search(r'aria-label="Multiply"', tags[2])
+    assert re.search(r'data-action="equals"', tags[3])
+    assert re.search(r'aria-label="Equals"', tags[3])
 
     assert "<input" not in inner.lower()
     assert "onclick" not in inner.lower()
@@ -229,7 +231,7 @@ def test_multiply_key_reuses_the_operation_key_class(client: TestClient) -> None
     assert panel is not None
     tags = BUTTON_TAG_PATTERN.findall(panel.group(1))
 
-    multiply_tag = tags[1]
+    multiply_tag = tags[2]
     classes = re.search(r'class="([^"]+)"', multiply_tag)
     assert classes is not None
     class_list = classes.group(1).split()
@@ -250,14 +252,14 @@ def test_keypad_still_has_exactly_the_ten_digits(client: TestClient) -> None:
 
 
 def test_page_button_total_accounts_for_the_multiply_key(client: TestClient) -> None:
-    """Ten digits + three operation keys = thirteen buttons on the page."""
+    """Ten digits + four operation keys = fourteen buttons on the page."""
     html = client.get("/").text
     keypad_buttons = BUTTON_PATTERN.findall(CONTROLS_PATTERN.search(html).group(1))
     operation_buttons = BUTTON_PATTERN.findall(OPERATIONS_PATTERN.search(html).group(1))
 
     assert len(keypad_buttons) == 10
-    assert len(operation_buttons) == 3
-    assert len(BUTTON_PATTERN.findall(html)) == 13
+    assert len(operation_buttons) == 4
+    assert len(BUTTON_PATTERN.findall(html)) == 14
 
 
 def test_multiply_key_is_dispatched_by_its_data_attribute(client: TestClient) -> None:
@@ -537,7 +539,7 @@ def test_app_js_echoes_the_pending_operator_symbol() -> None:
     assert '" + "' not in body, "describeResult still hard-codes the plus sign"
     assert "before.pendingOperation" in body
 
-    assert "OPERATION_SYMBOLS[engine.MULTIPLICATION]" in SCRIPT
+    assert re.search(r'multiply:\s*"×"', SCRIPT)
     assert '"×"' in SCRIPT
     assert "pendingOperation: before.pendingOperation" in SCRIPT
 

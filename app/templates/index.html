@@ -114,8 +114,8 @@
             >0</button>
           </div>
 
-          {#- Operations panel: the reserved slot for arithmetic operators. The
-              operator buttons carry `data-operation` and the equals key carries
+          {#- Operations panel: one slot per arithmetic operator. The operator
+              buttons carry `data-operation` and the equals key carries
               `data-action`; both are handled by static/js/app.js. -#}
           <div
             class="calculator-operations"
@@ -130,6 +130,12 @@
               data-operation="add"
               aria-label="Plus"
             >+</button>
+            <button
+              class="calculator-key calculator-key--operation"
+              type="button"
+              data-operation="subtract"
+              aria-label="Minus"
+            >-</button>
             <button
               class="calculator-key calculator-key--operation"
               type="button"

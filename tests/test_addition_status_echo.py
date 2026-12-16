@@ -1,4 +1,4 @@
-"""CALC-6/CALC-8 — status-line echo copy after a completed calculation.
+"""CALC-6/CALC-7/CALC-8 — status-line echo copy after a completed calculation.
 
 ``#calculator-status`` is only an echo; the display is the authoritative place a
 result appears (spec R4.1). The echo is still user-visible, so it must describe
@@ -10,11 +10,12 @@ question O2 documents it as the deterministic no-op. Because only one operand
 was entered, echoing ``5 + 5 = 5`` would read as a wrong sum, so ``app.js``
 echoes the single operand instead (``5 = 5``).
 
-CALC-8 update: the operator glyph is no longer hard-coded. ``app.js`` derives it
-from ``before.pendingOperation`` through ``operationSymbol``, so a multiplication
+CALC-7 (R6) makes the echo operator-aware: the symbol is taken from the
+operation that was pending, so a subtraction reads ``10 - 3 = 7`` instead of
+``10 + 3 = 7``. CALC-8 generalises this: ``app.js`` derives the glyph from
+``before.pendingOperation`` through ``operationSymbol``, so a multiplication
 result reads ``12 × 3 = 36`` rather than ``12 + 3 = 36``. The mirrored ``_echo``
-below was updated to match that shipped rule (it previously hard-coded ``+`` and
-had no ``pendingOperation`` input at all, so it no longer mirrored the script).
+below matches that shipped rule.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ SCRIPT = (
 ).read_text(encoding="utf-8")
 
 # Mirror of the `OPERATION_SYMBOLS` table in app.js.
-OPERATION_SYMBOLS = {"add": "+", "multiply": "×"}
+OPERATION_SYMBOLS = {"add": "+", "subtract": "-", "multiply": "×"}
 
 
 def _symbol(operation: object) -> str:
@@ -74,6 +75,27 @@ def _echo(before: dict, result: str) -> str:
             "46",
             "12 + 34 = 46",
         ),
+        # CALC-7: the same echo with the subtraction symbol.
+        (
+            {
+                "firstOperand": "10",
+                "currentEntry": "3",
+                "awaitingOperand": False,
+                "pendingOperation": "subtract",
+            },
+            "7",
+            "10 - 3 = 7",
+        ),
+        (
+            {
+                "firstOperand": "3",
+                "currentEntry": "10",
+                "awaitingOperand": False,
+                "pendingOperation": "subtract",
+            },
+            "-7",
+            "3 - 10 = -7",
+        ),
         # CALC-8: a multiplication echoes the multiplication glyph.
         (
             {
@@ -102,6 +124,16 @@ def _echo(before: dict, result: str) -> str:
                 "currentEntry": "5",
                 "awaitingOperand": True,
                 "pendingOperation": "add",
+            },
+            "5",
+            "5 = 5",
+        ),
+        (
+            {
+                "firstOperand": "5",
+                "currentEntry": "5",
+                "awaitingOperand": True,
+                "pendingOperation": "subtract",
             },
             "5",
             "5 = 5",
@@ -141,6 +173,19 @@ def test_equals_after_operator_echo_states_one_operand() -> None:
     assert echo.split(" = ")[-1] == "5", "the echoed result must match the display"
 
 
+def test_subtraction_echo_uses_the_minus_symbol() -> None:
+    """CALC-7 R6: a subtraction must not be echoed with the addition symbol."""
+    before = {
+        "firstOperand": "10",
+        "currentEntry": "3",
+        "pendingOperation": "subtract",
+        "awaitingOperand": False,
+    }
+
+    assert _echo(before, "7") == "10 - 3 = 7"
+    assert " + " not in _echo(before, "7")
+
+
 def test_multiplication_echo_never_shows_a_plus_sign() -> None:
     """CALC-8: a product must not be echoed as a sum."""
     echo = _echo(
@@ -178,9 +223,30 @@ def test_app_echo_consults_the_operand_state() -> None:
 def test_app_echo_consults_the_pending_operation_glyph() -> None:
     """CALC-8: the echoed glyph comes from state, not a hard-coded `+`."""
     assert "operationSymbol(" in SCRIPT
-    assert "OPERATION_SYMBOLS[engine.MULTIPLICATION]" in SCRIPT
     assert '"×"' in SCRIPT
 
     body = SCRIPT.split("function describeResult(", 1)[1].split("\n  }", 1)[0]
     assert "before.pendingOperation" in body
     assert '" + "' not in body, "describeResult still hard-codes the plus sign"
+
+
+def test_app_echo_maps_operations_to_their_symbols() -> None:
+    """CALC-7 R6: the echo builder reads its symbol from the pending operation."""
+    body = SCRIPT.split("function describeResult(", 1)[1].split("\n  }", 1)[0]
+
+    assert "operationSymbol(" in body, "describeResult hardcodes the operator symbol"
+    assert "before.pendingOperation" in body, (
+        "describeResult ignores which operation was pending"
+    )
+    symbol_map = re.search(r"var\s+OPERATION_SYMBOLS\s*=\s*\{(.*?)\};", SCRIPT, re.DOTALL)
+    assert symbol_map is not None, "no operation-symbol table in app.js"
+    assert re.search(r'add:\s*"\+"', symbol_map.group(1))
+    assert re.search(r'subtract:\s*"-"', symbol_map.group(1))
+    assert re.search(r'multiply:\s*"×"', symbol_map.group(1))
+
+
+def test_equals_handler_passes_the_pending_operation_to_the_echo() -> None:
+    """CALC-7: the echo snapshot must carry the operation that was pending."""
+    body = SCRIPT.split("function onOperationsClick(", 1)[1].split("\n  }", 1)[0]
+
+    assert "pendingOperation: before.pendingOperation" in body

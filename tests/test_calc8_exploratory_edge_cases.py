@@ -126,22 +126,21 @@ def test_display_after_a_multiply_never_grows_a_leading_zero() -> None:
 # --------------------------------------------------------------------------
 # Repeated keys / repeated equals
 # --------------------------------------------------------------------------
-def test_repeated_operator_mirrors_the_inherited_addition_rule() -> None:
-    """`5 × × 2 =` — an operator pressed twice applies the pending one now.
+def test_repeated_operator_rearms_without_consuming_the_operand() -> None:
+    """`5 × × 2 =` — CALC-7 made a repeated operator re-arm the same operand.
 
-    This is the CALC-6 rule for `5 + +` (the displayed value becomes both
-    operands); CALC-8 Multiplication mirrors it rather than inventing a new
-    rule. See ``tests/test_calc8_probe_repeated_operator.py``.
+    The first operand is carried over unchanged instead of being combined with
+    itself, and the following operand still multiplies against it.
     """
     states = _run(["5" + MULTIPLY + MULTIPLY, "5" + MULTIPLY + MULTIPLY + "2="])
 
     armed = states[0]
     assert armed["pendingOperation"] == "multiply"
     assert armed["awaitingOperand"] is True
-    assert armed["currentEntry"] == armed["firstOperand"] == "25"
+    assert armed["currentEntry"] == armed["firstOperand"] == "5"
     assert str(armed["firstOperand"]).isdigit()
-    # The following operand still multiplies against the accumulated value.
-    assert states[1]["currentEntry"] == "50"
+    # The following operand still multiplies against the first operand.
+    assert states[1]["currentEntry"] == "10"
 
 
 def test_equals_pressed_twice_after_a_multiplication_is_stable() -> None:
