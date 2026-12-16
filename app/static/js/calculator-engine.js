@@ -3,40 +3,52 @@
  *
  * Pure calculation state and arithmetic for the frontend. Nothing in this file
  * touches the DOM, so the behaviour can be unit-tested (and mirrored) without a
- * browser. Values are carried as plain decimal digit strings and summed with
- * BigInt, which keeps large integer operands exact (no IEEE-754 rounding).
+ * browser. Values are carried as plain decimal digit strings and calculated
+ * with BigInt, which keeps large integer operands exact (no IEEE-754 rounding).
+ * A subtraction result may be negative, so result text can carry a leading
+ * "-" sign; operands are always entered as unsigned digits.
  */
 (function (global) {
   "use strict";
 
-  /** Arithmetic operations the panel can select (only "add" so far). */
+  /** Arithmetic operations the panel can select today. */
   var ADDITION = "add";
+  var SUBTRACTION = "subtract";
 
   // Both patterns are fully anchored: the trailing `$` is what rejects the
   // empty string, so corrupt state is refused by `reduce` and `digitsToBigInt`
   // never treats "" as a number. `tests/test_numeric_keypad.py` pins the anchors.
   var DIGIT_PATTERN = /^[0-9]$/;
   var NUMBER_PATTERN = /^[0-9]+$/;
+  // A signed value is what the state may hold: a subtraction can legitimately
+  // produce "-7" (open question O1 of CALC-7), and that result has to be able
+  // to start the next calculation, so `reduce` accepts a value as either
+  // unsigned digits or a signed integer. Entered operands still have to match
+  // `NUMBER_PATTERN`: `appendDigit` replaces a signed value with the digit
+  // instead of extending it, so no "-72" can ever be typed.
+  var SIGNED_PATTERN = /^-?[0-9]+$/;
   var ZERO = BigInt(0);
   var TEN = BigInt(10);
 
   /**
-   * Convert a decimal digit string to an exact integer.
+   * Convert decimal text to an exact integer.
    *
-   * @param {string} text Candidate digit string.
-   * @returns {BigInt} The value, or 0 when the text is not a valid digit string.
+   * @param {string} text Candidate value text (optionally negative).
+   * @returns {BigInt} The value, or 0 when the text is not a valid integer.
    */
   function digitsToBigInt(text) {
-    if (typeof text !== "string" || !NUMBER_PATTERN.test(text)) {
+    if (typeof text !== "string" || !SIGNED_PATTERN.test(text)) {
       return ZERO;
     }
 
+    var negative = text.charAt(0) === "-";
+    var start = negative ? 1 : 0;
     var value = ZERO;
-    for (var index = 0; index < text.length; index += 1) {
+    for (var index = start; index < text.length; index += 1) {
       value = value * TEN + BigInt(text.charCodeAt(index) - 48);
     }
 
-    return value;
+    return negative ? -value : value;
   }
 
   /**
@@ -48,6 +60,33 @@
    */
   function sumStrings(left, right) {
     return String(digitsToBigInt(left) + digitsToBigInt(right));
+  }
+
+  /**
+   * Subtract one decimal digit string from another.
+   *
+   * @param {string} left Minuend text.
+   * @param {string} right Subtrahend text.
+   * @returns {string} The exact difference, with a leading "-" when negative.
+   */
+  function differenceStrings(left, right) {
+    return String(digitsToBigInt(left) - digitsToBigInt(right));
+  }
+
+  /**
+   * Apply the pending operation to the entered operands.
+   *
+   * @param {string} operation Pending operation key ("add" or "subtract").
+   * @param {string} left First operand text.
+   * @param {string} right Second operand text.
+   * @returns {string} The exact result text.
+   */
+  function calculate(operation, left, right) {
+    if (operation === SUBTRACTION) {
+      return differenceStrings(left, right);
+    }
+
+    return sumStrings(left, right);
   }
 
   /**
@@ -75,7 +114,8 @@
    * - a digit press appends to the current value ("1" then "2" gives "12");
    * - a digit press replaces a lone leading "0" ("0" then "7" gives "7", while
    *   "0" then "0" stays "0") — internal zeros are kept ("105" stays "105");
-   * - values are integers only, so the result always matches /^[0-9]+$/.
+   * - a digit press replaces a signed result ("-7" then "2" gives "2") because
+   *   a fresh operand is always unsigned.
    *
    * @param {string} current Current display text.
    * @param {string} digit Digit character pressed ("0"-"9").
@@ -126,19 +166,26 @@
 
   /**
    * Apply one operator press, accumulating left-to-right when an operator is
-   * already pending (5 + 3 + 2 = 10).
+   * already pending (5 + 3 - 2 = 6). The newly pressed operator becomes the
+   * pending one.
    *
    * @param {object} state Current state.
+   * @param {string} operation The operation key that was pressed.
    * @returns {object} The next state.
    */
-  function applyOperation(state) {
+  function applyOperation(state, operation) {
     if (state.pendingOperation) {
-      var accumulated = sumStrings(state.firstOperand, state.currentEntry);
+      // Equals straight after an operator left no second operand (5 + - 3):
+      // the first operand is carried over unchanged instead of being combined
+      // with itself.
+      var accumulated = state.awaitingOperand
+        ? state.firstOperand
+        : calculate(state.pendingOperation, state.firstOperand, state.currentEntry);
 
       return {
         firstOperand: accumulated,
         currentEntry: accumulated,
-        pendingOperation: state.pendingOperation,
+        pendingOperation: operation,
         awaitingOperand: true,
         hasResult: false
       };
@@ -147,7 +194,7 @@
     return {
       firstOperand: state.currentEntry,
       currentEntry: state.currentEntry,
-      pendingOperation: ADDITION,
+      pendingOperation: operation,
       awaitingOperand: true,
       hasResult: false
     };
@@ -157,16 +204,16 @@
    * Compute the result shown by an equals press.
    *
    * @param {object} state State with a pending operation and a first operand.
-   * @returns {string} The result digits.
+   * @returns {string} The result text.
    */
   function evaluatePending(state) {
-    // Equals straight after an operator (5 + =) completes a no-op: the entered
-    // operand is the result, matching the Windows Calculator and spec O2.
+    // Equals straight after an operator (5 + =, 5 - =) completes a no-op: the
+    // entered operand is the result, matching the Windows Calculator and spec O2.
     if (state.awaitingOperand) {
       return state.firstOperand;
     }
 
-    return sumStrings(state.firstOperand, state.currentEntry);
+    return calculate(state.pendingOperation, state.firstOperand, state.currentEntry);
   }
 
   /**
@@ -214,7 +261,7 @@
 
     if (
       typeof state.currentEntry !== "string" ||
-      !NUMBER_PATTERN.test(state.currentEntry)
+      !SIGNED_PATTERN.test(state.currentEntry)
     ) {
       return state;
     }
@@ -226,8 +273,11 @@
       return applyDigit(state, input.digit);
     }
 
-    if (input.type === "operation" && input.operation === ADDITION) {
-      return applyOperation(state);
+    if (
+      input.type === "operation" &&
+      (input.operation === ADDITION || input.operation === SUBTRACTION)
+    ) {
+      return applyOperation(state, input.operation);
     }
 
     if (input.type === "equals") {
@@ -239,9 +289,11 @@
 
   global.CalculatorEngine = {
     ADDITION: ADDITION,
+    SUBTRACTION: SUBTRACTION,
     appendDigit: appendDigit,
     digitsToBigInt: digitsToBigInt,
     sumStrings: sumStrings,
+    differenceStrings: differenceStrings,
     createInitialState: createInitialState,
     reduce: reduce
   };
